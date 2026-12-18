@@ -13,7 +13,7 @@ reported is described in [BDD acceptance](bdd.md).
   This page is built from the repository, not from a run: each cluster run publishes its own
   copy of the catalogue with the basis filled in.
 
-94 rows: 50 implemented, 44 pending.
+94 rows: 52 implemented, 42 pending.
 
 | Row | Requirement | Gate | Status | Runner |
 |---|---|---|---|---|
@@ -47,12 +47,12 @@ reported is described in [BDD acceptance](bdd.md).
 | [ZT-28](#zt-28) | Attested TLS | G4 | pending | godog |
 | [ZT-29](#zt-29) | Attestation Request | G4 | implemented | godog |
 | [ZT-30](#zt-30) | Attestation Response | G4 | implemented | godog |
-| [ZT-31](#zt-31) | Attestation Report Format | G4 | pending | godog |
+| [ZT-31](#zt-31) | Attestation Report Format | G4 | implemented | godog |
 | [ZT-32](#zt-32) | Verification Result Message | G4 | implemented | godog |
 | [ZT-33](#zt-33) | Error Message | G4 | pending | godog |
 | [ZT-34](#zt-34) | Proxy Integration | G4 | pending | godog |
 | [ZT-35](#zt-35) | Hash Management/TRAIN Integration | G4 | implemented | godog |
-| [ZT-36](#zt-36) | OPA Gatekeeper | G2 | pending | godog |
+| [ZT-36](#zt-36) | OPA Gatekeeper | G2 | implemented | godog |
 | [ZT-37](#zt-37) | OPA Gatekeeper Policies | G2 | pending | godog |
 | [ZT-38](#zt-38) | Container Signing Pipeline | G2 | pending | godog |
 | [ZT-39](#zt-39) | Participant Backend Mockup | G5 | pending | godog |
@@ -783,10 +783,11 @@ Then the response contains the required attestation report (or an empty/null rep
 | Test type | BDD / integration |
 | Gate | G4 - Bidirectional inter-cluster trust |
 | Evidence | `evidence/bdd-zt-031/` |
-| Automation status | pending |
-| Evidence basis | none (pending) |
+| Automation status | implemented, runs on a cluster |
+| Evidence basis | recorded per run |
 | Runner | godog |
 | Scenario file | `features/go/attested-channel.feature` |
+| Status note | Decided from one record of the attested channel: the participant zones' (zone-record.sh), or a two-zone kind run's (verify.sh --kind), which is local evidence, not the participant zones. The second acceptance criterion stays open: the receiver takes the metadata trust root from its own configuration, neither TRAIN nor the attestation response (specification changes). |
 
 ```gherkin
 Given an attestation report received during the TLS handshake
@@ -893,8 +894,8 @@ Then the remote expected hash is resolved from TRAIN and compared with the recei
 | Test type | Technical BDD / inspection |
 | Gate | G2 - Platform and documentation baseline (with BDD submission) |
 | Evidence | `evidence/bdd-zt-036/` |
-| Automation status | pending |
-| Evidence basis | none (pending) |
+| Automation status | implemented, runs on a cluster |
+| Evidence basis | recorded per run |
 | Runner | godog |
 | Scenario file | `features/go/admission.feature` |
 
