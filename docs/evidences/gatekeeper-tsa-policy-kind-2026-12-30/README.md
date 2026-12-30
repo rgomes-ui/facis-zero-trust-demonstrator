@@ -1,8 +1,10 @@
 # Gatekeeper enforcing the policy the TSA policy service holds, and blocking without one
 
-Run of 2026-12-30, 12:16:40 to 12:29:08 UTC, of `scripts/verify-tsa-policy/admission.sh` on a throwaway kind
-cluster (one node, amd64), on commit `9b278e50ef63981397520313d84a0bf6d74a7251`, with nothing changed in the
-working tree (`dirty: false` in the record). The files are the script's output, unchanged.
+Run of 2026-12-30, 14:00:42 to 14:12:44 UTC, of `scripts/verify-tsa-policy/admission.sh` on a throwaway kind
+cluster (one node, amd64), on commit `9bfd8bdf8a14eff6f9f29f859bdaeb867c948fa3`, with nothing changed in the
+working tree (`dirty: false` in the record). The files are the script's output, unchanged. The one commit
+between that one and this record changes two comments, an assertion of a test and the documentation: no code
+the run uses.
 
 ```bash
 BIN=<a linux cosign, istio-crds/ and the Gatekeeper chart> scripts/verify-tsa-policy/admission.sh --out <dir>
@@ -66,6 +68,9 @@ All 62 checks passed ([verdict.txt](verdict.txt)).
   (`internal/gatekeeperload`).
 - **A TSA that answers, but not with the policy**, and **a policy the loader cannot make a template of**: both are
   in the loader's own tests.
+- **Gatekeeper's error on the policy this loader loaded.** This record has none. That the loader
+  blocks then, whether the TSA names that policy or does not say which it has active, is in the loader's own
+  tests.
 - **A block the Kubernetes API does not take.** Here it took every one. What was in force then stays; the loader's
   own tests have the case.
 - **A change by hand between two polls.** The loader writes every two seconds here (ten by default); until its next
