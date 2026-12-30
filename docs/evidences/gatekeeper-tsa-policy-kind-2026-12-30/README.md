@@ -1,7 +1,7 @@
 # Gatekeeper enforcing the policy the TSA policy service holds, and blocking without one
 
-Run of 2026-12-30, 09:57:06 to 10:08:35 UTC, of `scripts/verify-tsa-policy/admission.sh` on a throwaway kind
-cluster (one node, arm64), on commit `283be7e62fdb7c3f5319491f8cb9c73db7533671`. The files are the script's
+Run of 2026-12-30, 10:29:46 to 10:40:49 UTC, of `scripts/verify-tsa-policy/admission.sh` on a throwaway kind
+cluster (one node, arm64), on commit `b957d06316fe115c17617b4884bab3bd50b9487f`. The files are the script's
 output, unchanged. The record says `dirty: true` for one change, made for this run alone and not committed: the
 BusyBox package of `deployment/docker/tsa-git/Dockerfile` was set to the build its repository has for arm64. The
 loader, the chart and the script are the commit's.
@@ -37,7 +37,7 @@ All 62 checks passed ([verdict.txt](verdict.txt)).
 | Stage | What was seen |
 |---|---|
 | before the loader is installed | a privileged pod is admitted: nothing else on the cluster refuses it |
-| the loader started, and a package the TSA does not verify declared (v0, signed by another key) | the loader has no policy of the TSA: both webhook pods enforce its block, a compliant pod and a privileged one are refused with `ADM-NO-POLICY`, and the privileged pod in a namespace without the admission label is admitted |
+| the loader started, and a package the TSA does not verify declared (v0, signed by another key) | the TSA holds no policy, and the loader has none of it (what it logged is that the TSA did not answer; that v0 was refused is not in the sidecar's record, only that it was never active): both webhook pods enforce its block, a compliant pod and a privileged one are refused with `ADM-NO-POLICY`, and the privileged pod in a namespace without the admission label is admitted |
 | v1 loaded from the TSA | the privileged pod and Deployment, the pod on the node's network and the one with a path of the node are denied; the compliant pod is admitted, and so is one that may run as root |
 | v2 published and declared | the pod that may run as root is now denied too, and no pod of the TSA, the loader or Gatekeeper was replaced or restarted |
 | a package signed by another key (v3) | refused before the TSA; Gatekeeper stays on v2 |
@@ -74,6 +74,9 @@ All 62 checks passed ([verdict.txt](verdict.txt)).
 - **A change by hand between two polls.** The loader writes every two seconds here (ten by default); until its next
   write a cluster administrator's change counts. That account can also remove Gatekeeper itself, or change how its
   webhook fails.
+- **The annotations somebody else put on the template.** The loader writes its own and removes no other: the
+  record planted by hand (`ztd.facis.io/tsa-confirmed`) is still on the template in the later files. The loader
+  reads none of them, and the policy in force is its own.
 - **The image signature policy.** It is another constraint, which this cluster does not have.
 
 ## Files
