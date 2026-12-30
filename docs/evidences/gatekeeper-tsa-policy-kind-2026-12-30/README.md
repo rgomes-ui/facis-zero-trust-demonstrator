@@ -1,10 +1,8 @@
 # Gatekeeper enforcing the policy the TSA policy service holds, and blocking without one
 
-Run of 2026-12-30, 10:29:46 to 10:40:49 UTC, of `scripts/verify-tsa-policy/admission.sh` on a throwaway kind
-cluster (one node, arm64), on commit `b957d06316fe115c17617b4884bab3bd50b9487f`. The files are the script's
-output, unchanged. The record says `dirty: true` for one change, made for this run alone and not committed: the
-BusyBox package of `deployment/docker/tsa-git/Dockerfile` was set to the build its repository has for arm64. The
-loader, the chart and the script are the commit's.
+Run of 2026-12-30, 12:16:40 to 12:29:08 UTC, of `scripts/verify-tsa-policy/admission.sh` on a throwaway kind
+cluster (one node, amd64), on commit `9b278e50ef63981397520313d84a0bf6d74a7251`, with nothing changed in the
+working tree (`dirty: false` in the record). The files are the script's output, unchanged.
 
 ```bash
 BIN=<a linux cosign, istio-crds/ and the Gatekeeper chart> scripts/verify-tsa-policy/admission.sh --out <dir>
@@ -39,7 +37,7 @@ All 62 checks passed ([verdict.txt](verdict.txt)).
 | before the loader is installed | a privileged pod is admitted: nothing else on the cluster refuses it |
 | the loader started, and a package the TSA does not verify declared (v0, signed by another key) | the TSA holds no policy, and the loader has none of it (what it logged is that the TSA did not answer; that v0 was refused is not in the sidecar's record, only that it was never active): both webhook pods enforce its block, a compliant pod and a privileged one are refused with `ADM-NO-POLICY`, and the privileged pod in a namespace without the admission label is admitted |
 | v1 loaded from the TSA | the privileged pod and Deployment, the pod on the node's network and the one with a path of the node are denied; the compliant pod is admitted, and so is one that may run as root |
-| v2 published and declared | the pod that may run as root is now denied too, and no pod of the TSA, the loader or Gatekeeper was replaced or restarted |
+| v2 declared | the pod that may run as root is now denied too, and no pod of the TSA, the loader or Gatekeeper was replaced or restarted |
 | a package signed by another key (v3) | refused before the TSA; Gatekeeper stays on v2 |
 | the TSA stopped | Gatekeeper goes on enforcing v2, which this loader loaded, and the loader says it is no longer current; an exclusion of every namespace, added to the constraint by hand, is taken out again |
 | v5 declared, which Gatekeeper takes as a candidate; then no pod of Gatekeeper can report the template in force with it (the API server refuses those reports) | after a minute the loader does not go back to v2: it blocks. A compliant pod and one that may run as root, both of which the TSA allows on v5, and a privileged pod are refused with `ADM-NO-POLICY` |
@@ -54,7 +52,6 @@ All 62 checks passed ([verdict.txt](verdict.txt)).
 ## Not shown here
 
 - **A zone.** Nothing was installed on one.
-- **An amd64 node.** This run is on arm64, with the one change named above.
 - **The mesh.** None is installed, so mTLS and the authorization policy in front of the TSA are not part of this run.
 - **The client's registry and signing key.** The packages come from a registry of the run, signed with a key made
   for it and thrown away with the cluster.

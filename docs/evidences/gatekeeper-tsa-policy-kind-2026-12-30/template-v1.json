@@ -4,12 +4,12 @@
     "metadata": {
         "annotations": {
             "description": "Loaded from the TSA policy service; change it by publishing a bundle (docs/tsa-policy.md).",
-            "ztd.facis.io/tsa-bundle": "kind-registry-tsa-admission:5000/tsa-bundles@sha256:b4148f079b37f3b2d52bb3c88fce719b913b0b275bf323aa00bf143574a26a75",
-            "ztd.facis.io/tsa-confirmed": "{\"Policy\":\"policies/facis/admission\",\"Bundle\":\"kind-registry-tsa-admission:5000/tsa-bundles@sha256:47f350044b22737f5e9283b17a8310773d7131f0c4cc42484809e2678a0651a1\",\"Revision\":\"v2\",\"Rego\":\"package facis.admission\\n\\nviolation[{\\\"msg\\\": \\\"never\\\"}] { false }\\n\"}",
+            "ztd.facis.io/tsa-bundle": "kind-registry-tsa-admission:5000/tsa-bundles@sha256:b1332f49fed364351f0e1afd3b20bf16410a1a7ad7371e7d830882ee7734fb76",
+            "ztd.facis.io/tsa-confirmed": "{\"Policy\":\"policies/facis/admission\",\"Bundle\":\"kind-registry-tsa-admission:5000/tsa-bundles@sha256:bdb25b962a79d83918aecdf5e2a7b9b3b22b3060e8b8302e674349d2f98423e5\",\"Revision\":\"v2\",\"Rego\":\"package facis.admission\\n\\nviolation[{\\\"msg\\\": \\\"never\\\"}] { false }\\n\"}",
             "ztd.facis.io/tsa-policy": "policies/facis/admission",
             "ztd.facis.io/tsa-revision": "v1"
         },
-        "creationTimestamp": "2026-12-30T10:31:01Z",
+        "creationTimestamp": "2026-12-30T12:19:16Z",
         "generation": 11,
         "managedFields": [
             {
@@ -37,7 +37,7 @@
                 },
                 "manager": "tsa-policy-loader",
                 "operation": "Apply",
-                "time": "2026-12-30T10:40:43Z"
+                "time": "2026-12-30T12:29:01Z"
             },
             {
                 "apiVersion": "templates.gatekeeper.sh/v1",
@@ -51,7 +51,7 @@
                 },
                 "manager": "kubectl-patch",
                 "operation": "Update",
-                "time": "2026-12-30T10:36:52Z"
+                "time": "2026-12-30T12:25:24Z"
             },
             {
                 "apiVersion": "templates.gatekeeper.sh/v1beta1",
@@ -66,12 +66,12 @@
                 "manager": "gatekeeper",
                 "operation": "Update",
                 "subresource": "status",
-                "time": "2026-12-30T10:40:43Z"
+                "time": "2026-12-30T12:29:01Z"
             }
         ],
         "name": "tsafacisadmission",
-        "resourceVersion": "2298",
-        "uid": "dc3a069f-533b-4c48-9711-fcffe9bf04c3"
+        "resourceVersion": "2387",
+        "uid": "95a248d8-d7d5-454e-80b3-9e60714c5844"
     },
     "spec": {
         "crd": {
@@ -94,30 +94,30 @@
     "status": {
         "byPod": [
             {
-                "id": "gatekeeper-audit-746fc7b4c8-kkxj6",
+                "id": "gatekeeper-audit-746fc7b4c8-m26kv",
                 "observedGeneration": 11,
                 "operations": [
                     "audit",
                     "generate",
                     "status"
                 ],
-                "templateUID": "dc3a069f-533b-4c48-9711-fcffe9bf04c3"
+                "templateUID": "95a248d8-d7d5-454e-80b3-9e60714c5844"
             },
             {
-                "id": "gatekeeper-controller-manager-68d484f-cl7qz",
+                "id": "gatekeeper-controller-manager-699fcdb659-554hz",
                 "observedGeneration": 11,
                 "operations": [
                     "webhook"
                 ],
-                "templateUID": "dc3a069f-533b-4c48-9711-fcffe9bf04c3"
+                "templateUID": "95a248d8-d7d5-454e-80b3-9e60714c5844"
             },
             {
-                "id": "gatekeeper-controller-manager-68d484f-j8sbz",
+                "id": "gatekeeper-controller-manager-699fcdb659-nwfwm",
                 "observedGeneration": 11,
                 "operations": [
                     "webhook"
                 ],
-                "templateUID": "dc3a069f-533b-4c48-9711-fcffe9bf04c3"
+                "templateUID": "95a248d8-d7d5-454e-80b3-9e60714c5844"
             }
         ],
         "created": true
