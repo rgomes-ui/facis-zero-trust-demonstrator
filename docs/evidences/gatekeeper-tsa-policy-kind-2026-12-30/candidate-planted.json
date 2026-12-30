@@ -1,0 +1,127 @@
+{
+    "apiVersion": "templates.gatekeeper.sh/v1",
+    "kind": "ConstraintTemplate",
+    "metadata": {
+        "annotations": {
+            "description": "Loaded from the TSA policy service; change it by publishing a bundle (docs/tsa-policy.md).",
+            "ztd.facis.io/tsa-bundle": "kind-registry-tsa-admission:5000/tsa-bundles@sha256:1600b346b709a59ec26c9181b2746b79987f126e208431ce1d517ee09cdb21bd",
+            "ztd.facis.io/tsa-confirmed": "{\"Policy\":\"policies/facis/admission\",\"Bundle\":\"kind-registry-tsa-admission:5000/tsa-bundles@sha256:1600b346b709a59ec26c9181b2746b79987f126e208431ce1d517ee09cdb21bd\",\"Revision\":\"v1\",\"Rego\":\"package facis.admission\\n\\nviolation[{\\\"msg\\\": \\\"never\\\"}] { false }\\n\"}",
+            "ztd.facis.io/tsa-policy": "policies/facis/admission",
+            "ztd.facis.io/tsa-revision": "v1"
+        },
+        "creationTimestamp": "2026-12-30T17:56:23Z",
+        "generation": 7,
+        "managedFields": [
+            {
+                "apiVersion": "templates.gatekeeper.sh/v1",
+                "fieldsType": "FieldsV1",
+                "fieldsV1": {
+                    "f:metadata": {
+                        "f:annotations": {
+                            "f:description": {},
+                            "f:ztd.facis.io/tsa-bundle": {},
+                            "f:ztd.facis.io/tsa-policy": {},
+                            "f:ztd.facis.io/tsa-revision": {}
+                        }
+                    },
+                    "f:spec": {
+                        "f:crd": {
+                            "f:spec": {
+                                "f:names": {
+                                    "f:kind": {}
+                                }
+                            }
+                        }
+                    }
+                },
+                "manager": "tsa-policy-loader",
+                "operation": "Apply",
+                "time": "2026-12-30T18:05:23Z"
+            },
+            {
+                "apiVersion": "templates.gatekeeper.sh/v1beta1",
+                "fieldsType": "FieldsV1",
+                "fieldsV1": {
+                    "f:status": {
+                        ".": {},
+                        "f:byPod": {},
+                        "f:created": {}
+                    }
+                },
+                "manager": "gatekeeper",
+                "operation": "Update",
+                "subresource": "status",
+                "time": "2026-12-30T18:05:31Z"
+            },
+            {
+                "apiVersion": "templates.gatekeeper.sh/v1",
+                "fieldsType": "FieldsV1",
+                "fieldsV1": {
+                    "f:metadata": {
+                        "f:annotations": {
+                            "f:ztd.facis.io/tsa-confirmed": {}
+                        }
+                    },
+                    "f:spec": {
+                        "f:targets": {}
+                    }
+                },
+                "manager": "kubectl-patch",
+                "operation": "Update",
+                "time": "2026-12-30T18:05:31Z"
+            }
+        ],
+        "name": "tsafacisadmissioncandidate",
+        "resourceVersion": "2384",
+        "uid": "d241ac4b-c0cb-4e3f-9d84-e38ea297e71b"
+    },
+    "spec": {
+        "crd": {
+            "spec": {
+                "names": {
+                    "kind": "TsaFacisAdmissionCandidate"
+                },
+                "validation": {
+                    "legacySchema": false
+                }
+            }
+        },
+        "targets": [
+            {
+                "rego": "package facis.admission\n\nviolation[{\"msg\": \"never\"}] { false }\n",
+                "target": "admission.k8s.gatekeeper.sh"
+            }
+        ]
+    },
+    "status": {
+        "byPod": [
+            {
+                "id": "gatekeeper-audit-746fc7b4c8-zjfvl",
+                "observedGeneration": 7,
+                "operations": [
+                    "audit",
+                    "generate",
+                    "status"
+                ],
+                "templateUID": "d241ac4b-c0cb-4e3f-9d84-e38ea297e71b"
+            },
+            {
+                "id": "gatekeeper-controller-manager-5f6579dc5d-5zx2t",
+                "observedGeneration": 7,
+                "operations": [
+                    "webhook"
+                ],
+                "templateUID": "d241ac4b-c0cb-4e3f-9d84-e38ea297e71b"
+            },
+            {
+                "id": "gatekeeper-controller-manager-5f6579dc5d-nbwjj",
+                "observedGeneration": 7,
+                "operations": [
+                    "webhook"
+                ],
+                "templateUID": "d241ac4b-c0cb-4e3f-9d84-e38ea297e71b"
+            }
+        ],
+        "created": true
+    }
+}
