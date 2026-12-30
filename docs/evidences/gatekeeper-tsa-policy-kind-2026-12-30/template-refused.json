@@ -5,11 +5,11 @@
         "annotations": {
             "description": "Loaded from the TSA policy service; change it by publishing a bundle (docs/tsa-policy.md).",
             "ztd.facis.io/tsa-bundle": "",
-            "ztd.facis.io/tsa-confirmed": "{\"Policy\":\"policies/facis/admission\",\"Bundle\":\"kind-registry-tsa-admission:5000/tsa-bundles@sha256:1ce9eb72f625d1de75435d3fa6fc35a603016d92ca86c37392e3e7dc6d14ed19\",\"Revision\":\"v2\",\"Rego\":\"package facis.admission\\n\\nviolation[{\\\"msg\\\": \\\"never\\\"}] { false }\\n\"}",
+            "ztd.facis.io/tsa-confirmed": "{\"Policy\":\"policies/facis/admission\",\"Bundle\":\"kind-registry-tsa-admission:5000/tsa-bundles@sha256:4c2407e69670e6e66e813d9ca5f600ea5ebd3137dd3b41fc5c8c55bd9a4ee964\",\"Revision\":\"v2\",\"Rego\":\"package facis.admission\\n\\nviolation[{\\\"msg\\\": \\\"never\\\"}] { false }\\n\"}",
             "ztd.facis.io/tsa-policy": "policies/facis/admission",
             "ztd.facis.io/tsa-revision": "none"
         },
-        "creationTimestamp": "2026-12-30T17:55:54Z",
+        "creationTimestamp": "2026-12-30T20:50:38Z",
         "generation": 10,
         "managedFields": [
             {
@@ -37,7 +37,7 @@
                 },
                 "manager": "tsa-policy-loader",
                 "operation": "Apply",
-                "time": "2026-12-30T18:04:21Z"
+                "time": "2026-12-30T20:59:48Z"
             },
             {
                 "apiVersion": "templates.gatekeeper.sh/v1",
@@ -51,7 +51,7 @@
                 },
                 "manager": "kubectl-patch",
                 "operation": "Update",
-                "time": "2026-12-30T18:02:00Z"
+                "time": "2026-12-30T20:56:38Z"
             },
             {
                 "apiVersion": "templates.gatekeeper.sh/v1beta1",
@@ -66,12 +66,12 @@
                 "manager": "gatekeeper",
                 "operation": "Update",
                 "subresource": "status",
-                "time": "2026-12-30T18:04:21Z"
+                "time": "2026-12-30T20:59:48Z"
             }
         ],
         "name": "tsafacisadmission",
-        "resourceVersion": "2035",
-        "uid": "7701a362-eb23-4446-94eb-2c99faa260bc"
+        "resourceVersion": "2116",
+        "uid": "69388561-1575-4a0b-9c09-40bf7ed2a427"
     },
     "spec": {
         "crd": {
@@ -94,30 +94,30 @@
     "status": {
         "byPod": [
             {
-                "id": "gatekeeper-audit-746fc7b4c8-zjfvl",
+                "id": "gatekeeper-audit-746fc7b4c8-hqjjb",
                 "observedGeneration": 10,
                 "operations": [
                     "audit",
                     "generate",
                     "status"
                 ],
-                "templateUID": "7701a362-eb23-4446-94eb-2c99faa260bc"
+                "templateUID": "69388561-1575-4a0b-9c09-40bf7ed2a427"
             },
             {
-                "id": "gatekeeper-controller-manager-56fdb7fdf6-m2q95",
+                "id": "gatekeeper-controller-manager-56fdb7fdf6-vwbqw",
                 "observedGeneration": 10,
                 "operations": [
                     "webhook"
                 ],
-                "templateUID": "7701a362-eb23-4446-94eb-2c99faa260bc"
+                "templateUID": "69388561-1575-4a0b-9c09-40bf7ed2a427"
             },
             {
-                "id": "gatekeeper-controller-manager-56fdb7fdf6-v9pr8",
+                "id": "gatekeeper-controller-manager-56fdb7fdf6-zpjjc",
                 "observedGeneration": 10,
                 "operations": [
                     "webhook"
                 ],
-                "templateUID": "7701a362-eb23-4446-94eb-2c99faa260bc"
+                "templateUID": "69388561-1575-4a0b-9c09-40bf7ed2a427"
             }
         ],
         "created": true
