@@ -27,6 +27,7 @@ documents its values in its own README.
 | IF-01 feed bridge | `deployment/helm/feed-bridge` | new; the feed in the mesh, the UI's identity only | [feed-bridge/README.md](feed-bridge/README.md) |
 | TSPA re-publication | `deployment/helm/tspa-republish` | in use on zone B (`ztd-train`) | [tspa-republish/README.md](tspa-republish/README.md) |
 | TRAIN's public entry | `deployment/helm/tspa-public` | new; the Caddy in front of the TSPA as zone B runs it, and the route that serves the release signing key's did:web document; takes over the zone's entry at its first install | [tspa-public/README.md](tspa-public/README.md) |
+| TRAIN trust list writer | `deployment/helm/train-writer` | new; the single writer of one framework's trust list, one replica in a namespace of its own, with its checkpoint, its Lease and its egress policy; its proof on kind with Cilium, `scripts/train-writer/chart_test.sh`, is run by hand; in no zone file yet | [train-writer/README.md](train-writer/README.md) |
 | Upstream SPIRE and Istio charts (values only) | `deployment/helm/values` | in use on kind | [values/README.md](values/README.md) |
 
 ## A zone

@@ -130,6 +130,14 @@ TRAIN's public entry, the read-only door in front of TSPA, runs Caddy unmodified
 Apache-2.0, a Docker Hub image pulled by the digest in `deployment/helm/tspa-public/values.yaml`); it
 is a runtime image, not linked into project code.
 
+The TRAIN trust list's writer runs in an image built here (`deployment/docker/train-writer`): Alpine
+3.24 with `bash` and `coreutils` (GPL-3.0-or-later), `curl` (curl licence), `jq` (MIT) and `python3`
+(PSF-2.0) from Alpine's packages, beside the base image's `busybox` (GPL-2.0-only). Alpine installs
+the libraries those packages need with them; two of these, `readline` and `gdbm`, are
+GPL-3.0-or-later. All run unmodified: `python3` and `bash` interpret this repository's scripts,
+which call the others as separate processes; none is linked into project code. The writer itself
+uses Python's standard library only and adds no Go or npm dependency.
+
 The OCM W-Stack wallet lane ([OCM wallet](ocm-wallet.md)) runs these published XFSC images, by
 digest, from the XFSC Harbor on the client's registry host; the digests are in
 `scripts/tools/pins.env`. All are Apache-2.0.

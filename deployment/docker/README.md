@@ -48,3 +48,9 @@ zone manager, built from a pinned commit of `eclipse-xfsc/train-dns-trust-zone-m
 patches in its `patches/` directory applied on top, because the image as shipped neither starts nor
 serves its zone after a restart. Its cases, positive and negative, run in
 `scripts/train-zone-manager/image_test.sh`.
+
+`train-writer/` builds the single writer of a TRAIN trust list (`scripts/train-writer`): no binary of
+this repository, but Alpine with the tools the scripts call and, at their repository-relative paths,
+the writer, the trust-list reconciler and its edit tool, the publisher, their entry templates and the
+two contracts they validate against. The root `.dockerignore` keeps `docs/` out of every build
+context and makes an exception for those two contract files.
