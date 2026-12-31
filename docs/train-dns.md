@@ -11,13 +11,18 @@ produced the observations are in `scripts/verify-train-dns/`.
 ## The chain the zone starts
 
 ```
-_scheme._trust.<zone>        PTR  → _scheme._trust.<framework>      (a scheme claim)
+_scheme._trust.<domain>      PTR  → _scheme._trust.<framework>      (a scheme claim)
 _scheme._trust.<framework>   URI  → did:web:…                       (the DID of the trust list)
                              DID document → trust-list VC → trust list → entry for the peer
 ```
 
-The TCR starts at `_scheme._trust.<zone>` and follows PTR targets and URI records until it holds a
-DID; everything after that is HTTPS, described in [TRAIN trust-list publishing](tspa-publish-api.md).
+The TCR starts at `_scheme._trust.<domain>`, the pointer of a domain that claims the framework, and
+follows PTR targets and URI records until it holds a DID; everything after that is HTTPS, described
+in [TRAIN trust-list publishing](tspa-publish-api.md). The claiming domains lie inside the zone. In
+the deployment the framework is named like the zone and each trust zone claims it under its own
+domain, `zone-a.<zone>` and `zone-b.<zone>` ([The zones](train-trust-lists.md#the-zones)): the URI
+record is then at `_scheme._trust.<zone>` itself, and the pointers are at
+`_scheme._trust.zone-a.<zone>` and `_scheme._trust.zone-b.<zone>`.
 Three components touch the zone:
 
 | Component | Role for the zone | Who runs it |
@@ -78,7 +83,7 @@ Written by the zone manager at first start from its configuration, then by TSPA 
 |---|---|---|---|
 | `SOA` | zone manager | 3600 | serial is the Unix time of the last write; refresh 28800, retry 7200, expire 604800, minimum 3600 |
 | `NS` ×2 (`ns1`, `ns2`), `A` for `ns1`, `ns2`, `ns3` and for the apex | zone manager, at first start | 3600 | from `TF_DOMAIN_*`, `PRIMARY_SERVER_*`, `SECONDARY_SERVER_*` |
-| `_scheme._trust.<zone> PTR` | TSPA (`PUT /trustframework/{fw}`) | 0 | the scheme claim; 3600 when added through the zone manager's CLI |
+| `_scheme._trust.<domain> PTR` | TSPA (`PUT /trustframework/{fw}`, the path naming the claiming domain) | 0 | the scheme claim, one per domain that claims the framework; 3600 when added through the zone manager's CLI |
 | `_scheme._trust.<framework> URI` | TSPA (`PUT /{fw}/did`) | 0 | `10 1 "did:…"` |
 | `DNSKEY`, `RRSIG`, `NSEC` | zone manager, on every write | 3600 | see below |
 
@@ -170,8 +175,11 @@ writes a PASS/FAIL evidence file; its exit status fails a pipeline. What it prov
 1. the delegation at the parent — NS set, glue, DS present or absent;
 2. every name server the delegation names answers authoritatively over UDP and TCP, all with the
    same serial, and each with the same NS set inside the zone as the delegation;
-3. the `_scheme._trust` pointer on every server, and the URI record at each of its targets;
-4. resolution through recursive resolvers, from wherever it runs: the SOA, the pointer, and the URI
+3. the `_scheme._trust` pointers on every server, and the URI record at each of their targets: the
+   pointer of the zone itself, or those of the domains `POINTERS` names. A framework named like the
+   zone needs them named, because `_scheme._trust.<zone>` is then the framework's own name and
+   holds the URI record, which the inspector records as that and not as a missing pointer;
+4. resolution through recursive resolvers, from wherever it runs: the SOA, each pointer, and the URI
    at every target a resolver returns, through that same resolver — one that still caches a
    negative answer for a URI breaks discovery for its clients while the others are right;
 5. the DNSSEC state — every server serving the same key-signing key; the DS at the parent and the
@@ -217,13 +225,14 @@ within 30 seconds.
 The alert has two parts, wired into the observability stack when it lands:
 
 - **A resolution probe every 5 s**, from inside each cluster through its resolver: a blackbox DNS
-  probe for `_scheme._trust.<zone>` (type PTR, answer must contain a PTR) and for the SOA at each
+  probe for the pointer of each domain that claims the framework (`_scheme._trust.<domain>`, type
+  PTR, answer must contain a PTR) and for the SOA at each
   authoritative address, each with a 4 s timeout. Two failed probes in a row raise the alert
   (`probe_success == 0` with `for: 5s`, in a rule group evaluated every 5 s), so a single lost UDP
   packet does not. The probe through the resolver catches what the verifier would see; the probes
   at the servers say which link broke.
-- **The inspector once a day** as a job in one cluster, with `MIN_SIG_DAYS=7` and `EXPECT_DS` set to
-  the published DS; a failed job is the alert. It catches the slow failures a liveness probe cannot:
+- **The inspector once a day** as a job in one cluster, with `MIN_SIG_DAYS=7`, `EXPECT_DS` set to
+  the published DS and `POINTERS` naming the claiming domains; a failed job is the alert. It catches the slow failures a liveness probe cannot:
   signatures running out, a key that no longer matches the DS, a delegation changed at the parent.
 
 The 30 seconds run from the failure to the notification, so every delay on the way counts. Worst
@@ -247,7 +256,7 @@ Until the stack exists, the daily inspector run and its evidence file are the re
 
 | Done when | Proven where | Still needs |
 |---|---|---|
-| Delegation completed | — | the first message (the three questions) is written; the records follow the deployment on the dedicated clusters; the parent-zone operator publishes them |
-| Records resolve from all three clusters and from outside | on kind: from inside the cluster, direct and through a validating resolver | the delegation, the two OSC clusters |
-| DNSSEC status recorded, including re-signing | this page, with the observations in `zone-manager-findings.md` | the daily `resign` job and the volume retention on the real deployment, then the DS |
+| Delegation completed | on the deployed zone: the parent serves the two NS records, the glue and the DS, and that DS is the DS of the key the zone serves (inspector sections 1 and 5, run from outside on 2026-12-31). The DS went to the parent operator in the same message as the delegation records, after key persistence and the daily re-sign had been proven | nothing |
+| Records resolve from all three clusters and from outside | on the deployed zone, from outside (inspector run of 2026-12-31 with `POINTERS`): the SOA through validating public resolvers, which answer with the `ad` flag, and both trust zones' pointers with the URI record at their target, on every server and through every resolver. From inside each of the three clusters, through the cluster's resolver: the zone's SOA only (2026-11-30) | an inspector run from inside each cluster with `POINTERS`, so that the pointers are read through the cluster resolvers too |
+| DNSSEC status recorded, including re-signing | this page, with the observations in `zone-manager-findings.md`; on the deployed zone the key-signing key is the one the zone was created with, through a reinstall on the retained volumes, and the daily re-sign moves the signature expiry by a day each night | the key-change procedure agreed with the parent operator, the third condition in [DNSSEC](#dnssec) |
 | A resolution failure raises an alert | the probe and the job are specified; the inspector detects every failure mode seen | the observability stack |

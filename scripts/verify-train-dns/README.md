@@ -3,8 +3,8 @@
 Evidence that the trust-framework DNS zone — the zone TRAIN anchors trust in — is live and
 verifiable: delegated at its parent, answered authoritatively by every server the delegation
 names (UDP and TCP, same serial, and on every server the same NS set as the delegation), carrying
-the `_scheme._trust` pointer the content resolver starts from and the URI record at each of its
-targets, resolvable through recursive resolvers — pointer and URI through each of them — and in a
+the `_scheme._trust` pointers the content resolver starts from and the URI record at each of their
+targets, resolvable through recursive resolvers — pointers and URI through each of them — and in a
 coherent DNSSEC state (every server serving the same key-signing key, the DS at the parent being
 that key's DS in full, signatures not about to expire, no resolver rejecting the zone as bogus).
 
@@ -23,6 +23,7 @@ adds a validation verdict per resolver. Exit status is non-zero if any check fai
 | `EXPECT_NS` | not checked | the name servers the delegation must name |
 | `SERVERS` | from the delegation | `name=ip …`: query these servers directly, for a zone manager that exists before the delegation does |
 | `EXPECT_DS` | not checked | the DS to be published, as the zone manager printed it at first start (several records comma- or newline-separated); each is compared in full — owner, algorithm, digest type, digest — with the DS computed from the key every server serves, signed zone or not, so a key change shows before the DS is live. A bare key tag is accepted, and recorded as the weaker, tag-only check it is |
+| `POINTERS` | the zone itself | the domains that claim the framework, space-separated: each must have its pointer `_scheme._trust.<domain>` (PTR) and a URI record at each target. Has to be set where the framework is named like the zone (below) |
 | `REQUIRE_POINTER` | `1` | `0` records the pointer state without failing — for a zone that is live but has no framework registered yet |
 | `MIN_SIG_DAYS` | `7` | signature validity still required when the zone is signed |
 | `OUT` | `evidence.md` | where the evidence goes |
@@ -31,6 +32,26 @@ adds a validation verdict per resolver. Exit status is non-zero if any check fai
 authoritative answers, DNSSEC. Once a framework is registered through TSPA (which writes the
 `_scheme._trust` PTR) and its DID is published (the URI record), the default run proves the records
 the content resolver follows.
+
+**Where the pointers are.** The content resolver starts at the pointer of a domain that claims the
+framework, `_scheme._trust.<domain> PTR`, and reads the URI record at its target,
+`_scheme._trust.<framework>`. By default the inspector takes the zone itself for that domain. A
+deployment that names the framework like the zone, and lets each trust zone claim it under a domain
+of its own, has no pointer at `_scheme._trust.<zone>`: that name is the framework's and holds the
+URI record. The inspector records it as that, not as a missing pointer, and still fails the run,
+with one line saying why: no pointer has been checked until `POINTERS` names the claiming domains.
+
+```bash
+ZONE=trust.example.org POINTERS="zone-a.trust.example.org zone-b.trust.example.org" \
+  EXPECT_DS="trust.example.org. 3600 IN DS 54033 13 2 f020…" scripts/verify-train-dns/verify.sh
+```
+
+Every pointer named is asked from every server and through every resolver, with the URI record at
+its target. Only the zone's own name may hold the URI record in place of a pointer: any other domain
+named here fails the run when its pointer is missing, a URI record at that name or not. What the
+zone's own name holds is read from the servers: they have to agree on it, a server whose pointer
+query fails there is not read as holding none, and each resolver is then asked for the same kind of
+record. These are pointer checks like the others: `REQUIRE_POINTER=0` records them without failing.
 
 **From a cluster.** Resolution "from all three clusters" is the same script run inside each one,
 with `RESOLVERS` set to the cluster resolver so the evidence shows what a workload there sees,
@@ -77,10 +98,16 @@ of one signed test zone, and checks the verdict of every case: the DS as `ldns-k
 and as `dig` prints it; the right key tag with a wrong digest, owner or algorithm; a bare key tag;
 a DS recorded for an unsigned replacement server, alone or next to a signed one; a secondary with
 the same serial and another NS set; a resolver that answers the pointer but not the URI at its
-target. Then the delegation path, through a signed parent zone and an Unbound resolver anchored on
+target. Then the framework named like the zone: its URI record at the zone's own name, with and
+without the claiming domains named; a claiming domain without its pointer, or with a URI record in
+its place; the pointers without the framework's URI record, at the servers and at one resolver; a
+zone's own name that holds neither; one resolver, and one of two servers, that disagree with the
+others about what the zone's own name holds, and a server whose pointer query fails there (a `dig`
+in front of the real one, since NSD cannot fail one record type alone).
+Then the delegation path, through a signed parent zone and an Unbound resolver anchored on
 it: the right DS, a DS with the right key tag and a wrong digest (the resolver refuses the zone), a
 stale DS next to the right one, no DS, a DS above an unsigned server, an unexpected NS set. The
-servers listen on `127.0.53.1`–`.7` port 53 and the parent's server name goes into `/etc/hosts` for
+servers listen on `127.0.53.1`–`.10` port 53 and the parent's server name goes into `/etc/hosts` for
 the run, so it runs as root in a throwaway container, as CI runs it:
 
 ```bash

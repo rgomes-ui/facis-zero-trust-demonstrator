@@ -17,7 +17,12 @@
 #                    algorithm, digest type, digest — with the DS computed from the key-signing key
 #                    every server serves, signed zone or not, so a key change shows before the DS is
 #                    live. A bare key tag is accepted as a weaker check that compares the tag only.
-#   REQUIRE_POINTER  1: the _scheme._trust pointer and its URI must exist; 0: record what is there
+#   POINTERS         the domains that claim the framework, space-separated: each must have the pointer
+#                    _scheme._trust.<domain> (PTR) and a URI record at each of its targets
+#                    (default: the zone itself). Where the framework is named like the zone,
+#                    _scheme._trust.<zone> holds the framework's URI record and no pointer; the
+#                    pointers are then at other domains inside the zone, and must be named here
+#   REQUIRE_POINTER  1: every pointer named and the URI records must exist; 0: record what is there
 #                    (default: 1; use 0 for a zone that is live but has no framework registered yet)
 #   MIN_SIG_DAYS     days of signature validity still required when the zone is signed (default: 7)
 #   OUT              evidence file (default: evidence.md next to this script)
@@ -38,7 +43,12 @@ EXPECT_DS=${EXPECT_DS:-}
 REQUIRE_POINTER=${REQUIRE_POINTER:-1}
 MIN_SIG_DAYS=${MIN_SIG_DAYS:-7}
 OUT=${OUT:-evidence.md}
+POINTERS=${POINTERS:-$ZONE}
+# the zone's own name in the chain: a pointer, or the framework's name where the framework is named like the zone
 POINTER="_scheme._trust.$ZONE"
+pointers=""
+for p in $POINTERS; do pointers="$pointers _scheme._trust.${p%.}"; done
+[ -n "$pointers" ] || pointers=" $POINTER"   # POINTERS holding only blanks names nothing: the default applies
 first=${RESOLVERS%% *}
 failures=0
 
@@ -62,6 +72,7 @@ flags_of() { grep -o '^;; flags:[^;]*' | head -1 | sed 's/^;; flags://'; }
 lower() { tr '[:upper:]' '[:lower:]'; }
 zone_lc=$(printf '%s' "$ZONE" | lower)
 in_zone() { case "$(printf '%s' "$1" | lower | sed 's/\.$//')" in "$zone_lc"|*".$zone_lc") return 0;; esac; return 1; }
+is_own() { [ "$(printf '%s' "$1" | lower | sed 's/\.$//')" = "_scheme._trust.$zone_lc" ]; }
 # the URI records in a dig answer, as "<priority> <weight> <target>", on one line
 uri_of() { awk '$4=="URI" {$1=$2=$3=$4=""; sub(/^ +/, ""); print}' | tr '\n' ' ' | sed 's/ *$//'; }
 days_until() { # days_until <YYYYMMDDHHMMSS>
@@ -198,20 +209,37 @@ if [ -n "$serials" ]; then
 fi
 
 say '' '## 3. TRAIN pointer records' ''
-say "The content resolver starts at \`$POINTER\` (PTR), then reads the URI record at each target, which names the DID of the trust list." ''
-targets=""
+say "The content resolver starts at a pointer, \`_scheme._trust.<domain>\` (PTR), then reads the URI record at each target, which names the DID of the trust list. Pointers asked for: \`$(echo $pointers)\`." ''
+targets=""; seen=""; own_uri=0; own_ptr=0; at_uri=""; at_ptr=""; others=0
+for p in $pointers; do is_own "$p" || others=1; done
 for n in $ns_names; do
   ip=$(addr_of "$n"); [ -n "$ip" ] || continue
-  out=$(d "$ip" +norec +noall +comments +answer PTR "$POINTER" 2>&1)
-  st=$(printf '%s\n' "$out" | status_of)
-  t=$(printf '%s\n' "$out" | awk '$4=="PTR" {print $5}')
-  [ -n "$t" ]; check_pointer $? "$n serves the pointer $POINTER" "status ${st:-timeout}; targets: ${t:-none}"
-  targets="$targets $t"
-  # a target inside the zone is this server's to answer, so its URI record must be here too
-  for tg in $t; do
-    in_zone "$tg" || continue
-    u=$(d "$ip" +norec +noall +answer URI "$tg" 2>/dev/null | uri_of)
-    [ -n "$u" ]; check_pointer $? "$n serves the URI record at pointer target $tg" "${u:-none}"
+  for p in $pointers; do
+    out=$(d "$ip" +norec +noall +comments +answer PTR "$p" 2>&1)
+    st=$(printf '%s\n' "$out" | status_of)
+    t=$(printf '%s\n' "$out" | awk '$4=="PTR" {print $5}')
+    # The zone's own name with a URI record and no pointer is the framework's name, not a missing
+    # pointer. Only an answered "no PTR here" (NOERROR) counts: a query that failed proves nothing.
+    u=""
+    if is_own "$p"; then
+      if [ -n "$t" ]; then own_ptr=1; at_ptr="$at_ptr $n"
+      elif [ "$st" = NOERROR ]; then u=$(d "$ip" +norec +noall +answer URI "$p" 2>/dev/null | uri_of); fi
+    fi
+    if [ -n "$u" ]; then
+      own_uri=1; at_uri="$at_uri $n"
+      check_pointer 0 "$n serves the framework's URI record at $p (the framework is named like the zone: no pointer at this name)" "$u"
+    else
+      [ -n "$t" ]; check_pointer $? "$n serves the pointer $p" "status ${st:-timeout}; targets: ${t:-none}"
+    fi
+    targets="$targets $t"
+    # a target inside the zone is this server's to answer, so its URI record must be here too
+    for tg in $t; do
+      seen="$seen
+$p $tg"
+      in_zone "$tg" || continue
+      u=$(d "$ip" +norec +noall +answer URI "$tg" 2>/dev/null | uri_of)
+      [ -n "$u" ]; check_pointer $? "$n serves the URI record at pointer target $tg" "${u:-none}"
+    done
   done
 done
 # a target outside the zone is another zone's to answer: read it through the first resolver
@@ -220,25 +248,45 @@ for tg in $(echo $targets | tr ' ' '\n' | sort -u); do
   u=$(d "$first" +noall +answer URI "$tg" 2>/dev/null | uri_of)
   [ -n "$u" ]; check_pointer $? "pointer target $tg, outside the zone, has a URI record (through resolver $first)" "${u:-none}"
 done
+# One zone has one layout: a server with a pointer at the zone's own name next to one with the
+# framework's URI record there is two zones' worth of answers, whatever each of them passes alone.
+if [ "$own_uri" = 1 ] && [ "$own_ptr" = 1 ]; then
+  check_pointer 1 "every authoritative server holds the same kind of record at $POINTER" "a pointer at:$at_ptr; the framework's URI record and no pointer at:$at_uri"
+fi
+# The framework's own name is not where a content resolver starts. A run that found the framework there
+# and was given no other domain has checked no pointer, and says so instead of passing.
+if [ "$own_uri" = 1 ] && [ "$others" = 0 ]; then
+  check_pointer 1 "a domain that claims the framework is named in POINTERS" "none: $POINTER holds the framework's URI record, so the pointers the content resolver starts from are at other names inside the zone; give those domains in POINTERS"
+fi
 
 say '' '## 4. Resolution through recursive resolvers' ''
-say 'What a client where this script runs sees: the SOA, the pointer and the URI record at every target the resolver returns. `ad` in the flags means the resolver validated the answer with DNSSEC.' ''
+say 'What a client where this script runs sees: the SOA, each pointer and the URI record at every target the resolver returns. `ad` in the flags means the resolver validated the answer with DNSSEC.' ''
 for r in $RESOLVERS; do
   out=$(d "$r" +dnssec +noall +comments +answer SOA "$ZONE" 2>&1)
   st=$(printf '%s\n' "$out" | status_of); fl=$(printf '%s\n' "$out" | flags_of)
   [ "$st" = NOERROR ] && [ -n "$(printf '%s\n' "$out" | awk '$4=="SOA"')" ]
   check $? "resolver $r resolves the SOA of $ZONE" "status ${st:-timeout}, flags:${fl:- none}"
   delv_verdict "$r" SOA "$ZONE"
-  out=$(d "$r" +noall +comments +answer PTR "$POINTER" 2>&1)
-  st=$(printf '%s\n' "$out" | status_of)
-  t=$(printf '%s\n' "$out" | awk '$4=="PTR" {print $5}')
-  [ -n "$t" ]; check_pointer $? "resolver $r resolves the pointer $POINTER" "status ${st:-timeout}; targets: ${t:-none}"
-  # the targets this resolver returned, through this resolver: a negative answer it still caches for
-  # a URI breaks discovery for its clients even when the servers and the other resolvers are right
-  for tg in $t; do
-    out=$(d "$r" +noall +comments +answer URI "$tg" 2>&1)
-    st=$(printf '%s\n' "$out" | status_of); u=$(printf '%s\n' "$out" | uri_of)
-    [ -n "$u" ]; check_pointer $? "resolver $r resolves the URI record at pointer target $tg" "status ${st:-timeout}; ${u:-no URI record}"
+  for p in $pointers; do
+    # The framework's own name, where the servers showed it in section 3: the URI record is what a
+    # client reads there. What the name holds is the servers' to say, never one resolver's.
+    if [ "$own_uri" = 1 ] && is_own "$p"; then
+      out=$(d "$r" +noall +comments +answer URI "$p" 2>&1)
+      st=$(printf '%s\n' "$out" | status_of); u=$(printf '%s\n' "$out" | uri_of)
+      [ -n "$u" ]; check_pointer $? "resolver $r resolves the framework's URI record at $p" "status ${st:-timeout}; ${u:-no URI record}"
+      continue
+    fi
+    out=$(d "$r" +noall +comments +answer PTR "$p" 2>&1)
+    st=$(printf '%s\n' "$out" | status_of)
+    t=$(printf '%s\n' "$out" | awk '$4=="PTR" {print $5}')
+    [ -n "$t" ]; check_pointer $? "resolver $r resolves the pointer $p" "status ${st:-timeout}; targets: ${t:-none}"
+    # the targets this resolver returned, through this resolver: a negative answer it still caches for
+    # a URI breaks discovery for its clients even when the servers and the other resolvers are right
+    for tg in $t; do
+      out=$(d "$r" +noall +comments +answer URI "$tg" 2>&1)
+      st=$(printf '%s\n' "$out" | status_of); u=$(printf '%s\n' "$out" | uri_of)
+      [ -n "$u" ]; check_pointer $? "resolver $r resolves the URI record at pointer target $tg" "status ${st:-timeout}; ${u:-no URI record}"
+    done
   done
 done
 
@@ -337,11 +385,20 @@ if [ "$signed_any" = 1 ]; then
   elif [ -n "$parent_ds" ]; then state="signed, DS published"
   else state="signed, no DS (insecure delegation)"; fi
 fi
+# the pointers named, each with what the servers hold there
+pointer_row=""
+for p in $pointers; do
+  tg=$(printf '%s\n' "$seen" | awk -v p="$p" '$1==p {print $2}' | sort -u | tr '\n' ' ' | sed 's/ *$//')
+  if [ -n "$tg" ]; then item="$p → $tg"
+  elif [ "$own_uri" = 1 ] && is_own "$p"; then item="$p holds the framework's URI record, no pointer"
+  else item="$p not published"; fi
+  pointer_row="$pointer_row${pointer_row:+; }$item"
+done
 # shellcheck disable=SC2015  # display-only "test && echo a || echo b": echo cannot fail
 say "| Item | State |" "|---|---|" \
     "| Run from | $WHERE |" \
     "| Delegation | $( [ -n "$SERVERS" ] && echo "not looked up; servers given directly" || { [ -n "$ns_names" ] && echo "NS: $(echo $ns_names)" || echo "not delegated"; }) |" \
-    "| Pointer | $( [ -n "$(echo $targets)" ] && echo "$POINTER → $(echo $targets | tr ' ' '\n' | sort -u | tr '\n' ' ')" || echo "not published") |" \
+    "| Pointer | $pointer_row |" \
     "| DNSSEC | $state$( [ -n "$sig_exp" ] && echo ", signatures expire $sig_exp") |" \
     "| Checks failed | $failures |"
 printf 'wrote %s: %d check(s) failed\n' "$OUT" "$failures"

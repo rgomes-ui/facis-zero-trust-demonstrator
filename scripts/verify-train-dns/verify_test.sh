@@ -2,13 +2,18 @@
 # Cases for verify.sh against local NSD servers, each serving a variant of one zone that breaks one
 # thing the inspector must catch: a DS with the right key tag and a wrong digest, owner or algorithm; a
 # DS recorded for a zone a server answers unsigned; a secondary with the same serial and another NS
-# set; a resolver that answers the pointer but not the URI at its target. Then the delegation path: a
+# set; a resolver that answers the pointer but not the URI at its target. Then the other layout, where
+# the framework is named like the zone and the domains that claim it are below it: the framework's URI
+# record at the zone's own name is not taken for a missing pointer, a run that names no claiming domain
+# fails for that, a claiming domain without its pointer fails even when it holds a URI record, and
+# neither one resolver nor one server alone decides what the zone's own name holds, nor does a server
+# whose pointer query failed. Then the delegation path: a
 # signed parent zone that delegates the zone with the right DS, a DS with the right key tag and a
 # wrong digest, a stale DS next to the right one, no DS, and a DS above an unsigned server, resolved
 # through a validating resolver anchored on the parent. The DS records the cases start from are
 # ldns-key2ds's, so the inspector's own DS computation is checked against another one.
 #
-# Linux, as root: the servers listen on 127.0.53.1-7 port 53, the port verify.sh queries, and the
+# Linux, as root: the servers listen on 127.0.53.1-10 port 53, the port verify.sh queries, and the
 # parent's server name goes into /etc/hosts for the run (restored on exit). Needs nsd, ldnsutils,
 # unbound, dig and python3; the README runs it in a throwaway container.
 set -euo pipefail
@@ -47,6 +52,21 @@ sign base signed
 sed 's/^@ *NS *ns2$/@ NS ns3/' base > other-ns && sign other-ns signed-other-ns
 grep -v ' URI ' base > no-uri && sign no-uri signed-no-uri
 sed 's/127\.0\.53\.[12]$/127.0.53.4/' base > unsigned   # its own name servers point at it
+# the other layout: the framework is named like the zone, and two domains below it claim it
+{ grep -v '_scheme' base; cat <<EOF
+_scheme._trust         0 URI 10 1 "did:web:$zone"
+_scheme._trust.zone-a  0 PTR _scheme._trust.$zone.
+_scheme._trust.zone-b  0 PTR _scheme._trust.$zone.
+_scheme._trust.zone-d  0 URI 10 1 "did:web:$zone:d"
+EOF
+} > named && sign named signed-named
+grep -v ' URI ' named > named-no-uri && sign named-no-uri signed-named-no-uri
+# a server that holds a pointer at the zone's own name as well, beside one that does not
+{ cat named; cat <<EOF
+_scheme._trust         0 PTR _scheme._trust.fw.$zone.
+_scheme._trust.fw      0 URI 10 1 "did:web:$zone:fw"
+EOF
+} > both && sign both signed-both
 
 using() { # using <dir>: the live processes whose working directory is <dir>, one pid per line
   # nsd changes into zonesdir and unbound into directory, and their children inherit it; a zombie's
@@ -112,6 +132,18 @@ serve 2 signed            # ns2, a healthy secondary
 serve 3 signed-other-ns   # a secondary with the same serial and another NS set
 serve 4 unsigned          # an unsigned replacement server
 serve 5 signed-no-uri     # stands in for a resolver that answers the pointer but not the URI
+serve 8 signed-named      # the framework named like the zone, claimed by zone-a and zone-b
+serve 9 signed-named-no-uri   # the same without the framework's URI record
+serve 10 signed-both      # the same as 8, with a pointer at the zone's own name as well
+# NSD cannot fail one record type and answer another, so a dig in front of the real one stands in
+# for a server whose pointer query at the zone's own name fails while its URI query still answers.
+mkdir shim && cat > shim/dig <<EOF
+#!/bin/sh
+case " \$* " in *" +norec "*" PTR _scheme._trust.$zone @127.0.53.8 "*)
+  echo ';; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 1'; exit 0;; esac
+exec "$(command -v dig)" "\$@"
+EOF
+chmod +x shim/dig
 
 ds1=$(ldns-key2ds -n -1 "$ksk.key"); ds2=$(ldns-key2ds -n -2 "$ksk.key"); ds4=$(ldns-key2ds -n -4 "$ksk.key")
 tag=$(echo "$ds2" | awk '{print $5}'); digest=$(echo "$ds2" | awk '{print $NF}')
@@ -164,6 +196,66 @@ PASS: ns1.$zone. (127.0.53.1) serves inside the zone the NS set SERVERS names
 run "a resolver that answers the pointer but not the URI" 1 "PASS: resolver 127.0.53.5 resolves the pointer
 **FAIL**: resolver 127.0.53.5 resolves the URI record at pointer target _scheme._trust.fw.$zone." "$healthy" "RESOLVERS=127.0.53.1 127.0.53.5"
 run "the same with REQUIRE_POINTER=0: recorded, not failed" 0 "INFO: resolver 127.0.53.5 resolves the URI record" "$healthy" "RESOLVERS=127.0.53.1 127.0.53.5" REQUIRE_POINTER=0
+
+# The framework named like the zone. _scheme._trust.<zone> then holds the framework's URI record and
+# the pointers are at the domains that claim it, which only POINTERS can name.
+named="SERVERS=ns1.$zone=127.0.53.8 ns2.$zone=127.0.53.8"
+claims="POINTERS=zone-a.$zone zone-b.$zone"
+none_named="a domain that claims the framework is named in POINTERS"
+run "the framework named like the zone, no claiming domain named" 1 "PASS: ns1.$zone. serves the framework's URI record at _scheme._trust.$zone
+PASS: resolver 127.0.53.8 resolves the framework's URI record at _scheme._trust.$zone
+**FAIL**: $none_named
+| Pointer | _scheme._trust.$zone holds the framework's URI record, no pointer |
+| Checks failed | 1 |" "$named" RESOLVERS=127.0.53.8
+run "no claiming domain named, with REQUIRE_POINTER=0: recorded, not failed" 0 "INFO: ns1.$zone. serves the framework's URI record at _scheme._trust.$zone
+INFO: $none_named" "$named" RESOLVERS=127.0.53.8 REQUIRE_POINTER=0
+run "the claiming domains named: their pointers and the URI at the target" 0 "PASS: ns1.$zone. serves the pointer _scheme._trust.zone-a.$zone
+PASS: ns2.$zone. serves the pointer _scheme._trust.zone-b.$zone
+PASS: ns2.$zone. serves the URI record at pointer target _scheme._trust.$zone.
+PASS: resolver 127.0.53.8 resolves the pointer _scheme._trust.zone-b.$zone
+PASS: resolver 127.0.53.8 resolves the URI record at pointer target _scheme._trust.$zone.
+| Pointer | _scheme._trust.zone-a.$zone → _scheme._trust.$zone.; _scheme._trust.zone-b.$zone → _scheme._trust.$zone. |
+| Checks failed | 0 |" "$named" RESOLVERS=127.0.53.8 "$claims" "EXPECT_DS=$ds2"
+run "the zone's own name next to the claiming domains" 0 "PASS: ns1.$zone. serves the framework's URI record at _scheme._trust.$zone
+PASS: ns1.$zone. serves the pointer _scheme._trust.zone-a.$zone
+| Checks failed | 0 |" "$named" RESOLVERS=127.0.53.8 "POINTERS=$zone zone-a.$zone zone-b.$zone"
+run "a claiming domain without its pointer" 1 "PASS: ns1.$zone. serves the pointer _scheme._trust.zone-a.$zone
+**FAIL**: ns1.$zone. serves the pointer _scheme._trust.zone-c.$zone
+**FAIL**: resolver 127.0.53.8 resolves the pointer _scheme._trust.zone-c.$zone
+| Pointer | _scheme._trust.zone-a.$zone → _scheme._trust.$zone.; _scheme._trust.zone-c.$zone not published |
+| Checks failed | 3 |" "$named" RESOLVERS=127.0.53.8 "POINTERS=zone-a.$zone zone-c.$zone"
+run "a claiming domain that holds a URI record and no pointer" 1 "PASS: ns1.$zone. serves the pointer _scheme._trust.zone-a.$zone
+**FAIL**: ns1.$zone. serves the pointer _scheme._trust.zone-d.$zone
+**FAIL**: resolver 127.0.53.8 resolves the pointer _scheme._trust.zone-d.$zone
+| Checks failed | 3 |" "$named" RESOLVERS=127.0.53.8 "POINTERS=zone-a.$zone zone-d.$zone"
+run "the zone's own name in upper case with a trailing dot" 0 "PASS: ns1.$zone. serves the framework's URI record at _scheme._trust.$(printf '%s' "$zone" | tr '[:lower:]' '[:upper:]')
+| Checks failed | 0 |" "$named" RESOLVERS=127.0.53.8 "POINTERS=$(printf '%s' "$zone" | tr '[:lower:]' '[:upper:]'). zone-a.$zone"
+run "POINTERS holding only blanks: the zone itself, as by default" 1 "**FAIL**: ns1.$zone. serves the pointer _scheme._trust.$zone
+| Pointer | _scheme._trust.$zone not published |" "SERVERS=ns1.$zone=127.0.53.9 ns2.$zone=127.0.53.9" RESOLVERS=127.0.53.9 "POINTERS= "
+run "a resolver that answers a URI record at the zone's own name where the servers hold a pointer" 1 "PASS: ns2.$zone. serves the pointer _scheme._trust.$zone
+**FAIL**: resolver 127.0.53.8 resolves the pointer _scheme._trust.$zone
+| Checks failed | 1 |" "$healthy" "RESOLVERS=127.0.53.1 127.0.53.8"
+zone_uc=$(printf '%s' "$zone" | tr '[:lower:]' '[:upper:]')
+run "only the zone named, in another spelling: still no claiming domain" 1 "PASS: ns1.$zone. serves the framework's URI record at _scheme._trust.$zone_uc
+**FAIL**: $none_named
+| Checks failed | 1 |" "$named" RESOLVERS=127.0.53.8 "POINTERS=$zone_uc."
+run "the zone's own name, a claiming domain and one without its pointer" 1 "| Pointer | _scheme._trust.$zone holds the framework's URI record, no pointer; _scheme._trust.zone-a.$zone → _scheme._trust.$zone.; _scheme._trust.zone-c.$zone not published |
+| Checks failed | 3 |" "$named" RESOLVERS=127.0.53.8 "POINTERS=$zone zone-a.$zone zone-c.$zone"
+run "a server whose pointer query at the zone's own name fails is not read as holding no pointer" 1 "**FAIL**: ns1.$zone. serves the pointer _scheme._trust.$zone
+status SERVFAIL; targets: none
+PASS: ns1.$zone. serves the pointer _scheme._trust.zone-a.$zone" "$named" RESOLVERS=127.0.53.8 "POINTERS=$zone zone-a.$zone" "PATH=$work/shim:$PATH"
+run "one server with a pointer at the zone's own name, one with the framework's URI record" 1 "PASS: ns1.$zone. serves the pointer _scheme._trust.$zone
+PASS: ns2.$zone. serves the framework's URI record at _scheme._trust.$zone
+**FAIL**: every authoritative server holds the same kind of record at _scheme._trust.$zone
+| Checks failed | 1 |" "SERVERS=ns1.$zone=127.0.53.10 ns2.$zone=127.0.53.8" RESOLVERS=127.0.53.10 "POINTERS=$zone zone-a.$zone"
+run "the pointers without the framework's URI record" 1 "PASS: ns1.$zone. serves the pointer _scheme._trust.zone-a.$zone
+**FAIL**: ns1.$zone. serves the URI record at pointer target _scheme._trust.$zone.
+**FAIL**: resolver 127.0.53.9 resolves the URI record at pointer target _scheme._trust.$zone." "SERVERS=ns1.$zone=127.0.53.9 ns2.$zone=127.0.53.9" RESOLVERS=127.0.53.9 "$claims"
+run "neither a pointer nor a URI record at the zone's own name" 1 "**FAIL**: ns1.$zone. serves the pointer _scheme._trust.$zone
+**FAIL**: resolver 127.0.53.9 resolves the pointer _scheme._trust.$zone" "SERVERS=ns1.$zone=127.0.53.9 ns2.$zone=127.0.53.9" RESOLVERS=127.0.53.9
+run "a resolver that answers the pointers but not the framework's URI" 1 "PASS: resolver 127.0.53.9 resolves the pointer _scheme._trust.zone-a.$zone
+**FAIL**: resolver 127.0.53.9 resolves the framework's URI record at _scheme._trust.$zone
+**FAIL**: resolver 127.0.53.9 resolves the URI record at pointer target _scheme._trust.$zone." "$named" "RESOLVERS=127.0.53.8 127.0.53.9" "POINTERS=$zone zone-a.$zone zone-b.$zone"
 
 # The delegation path. A signed parent zone on 127.0.53.6 delegates the zone, and a validating resolver
 # on 127.0.53.7 is anchored on the parent's key, as the internet's resolvers are anchored on the root.
