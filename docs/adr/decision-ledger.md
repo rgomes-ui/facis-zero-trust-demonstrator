@@ -35,7 +35,7 @@ here before it counts as settled.
 | Observability without Grafana | — | [Specification changes](../specifications.md) | Declared deviation: the SRS's alternative clause is taken (Grafana is AGPL-3.0) | — |
 | Gateway API scope: a `GatewayClass`-scoped operator | — | [Specification changes](../specifications.md) | Declared reading, pending the client's confirmation | — |
 | Licence scan and release SBOM as workflows in this repository | — | [Specification changes](../specifications.md), [CI/CD](../ci-cd.md) | Declared deviation: the shared organisation workflows cannot build this module | — |
-| Python beside Bash and Go: programs that run in a cluster, and helpers, tests and stand-ins under `scripts/` | — | [Specification changes](../specifications.md#python-programs) | Declared deviation from TDR ADR 003 and the TDR's programming-language rules. Approved by the Project Leader on 2027-01-02; the FACIS written agreement is sought and not yet recorded | — |
+| Python beside Bash and Go: programs that run in a cluster, and helpers, tests and stand-ins under `scripts/` | — | [Specification changes](../specifications.md#python-programs) | Declared deviation from TDR ADR 003 and the TDR's programming-language rules. Approved by the Project Leader on 2027-01-02; the FACIS written agreement is sought in the next F-05 update and not yet recorded | — |
 | TDR ADR 001–006 | — | [TDR decisions](tdr-decisions.md) | Binding (prescribed) | — |
 
 ## Open items

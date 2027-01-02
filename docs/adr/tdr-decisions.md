@@ -7,7 +7,8 @@ what is not in place yet. The project's own decisions are the numbered records i
 [Specification changes](../specifications.md): from ADR 003,
 [Python beside Bash and Go](../specifications.md#python-programs), in programs that run in a cluster
 and in helpers, tests and stand-ins under `scripts/`. State of the deviation from ADR 003: approved
-by the Project Leader on 2027-01-02; the FACIS written agreement is sought and not yet recorded.
+by the Project Leader on 2027-01-02; the FACIS written agreement is sought in the next F-05 update
+and not yet recorded.
 
 Status as of 23 September 2026 (the M2 BDD submission).
 
@@ -46,8 +47,9 @@ scenarios TDR-BDD-01..04 drive this workflow on a cluster ([BDD acceptance](../b
 
 **Applied, with one declared deviation.** Builder Node logic is Node.js (`ui/nodes/`), its UI HTML,
 JavaScript and JSON Schema; automation is Bash under `scripts/`; Helm templates and Kubernetes
-manifests are YAML. Services outside ORCE are Go, as the TDR's programming-language rules require
-for all other services.
+manifests are YAML. Services this project writes outside ORCE and builds as images of their own are
+Go, as the TDR's programming-language rules require for all other services; the one exception is
+the TRAIN trust list's writer, which is Python (the deviation below).
 
 **Declared deviation:** Python is used beside them, against this decision and
 the TDR's programming-language rules. Programs that run in a cluster are Python (the writer of a
@@ -55,7 +57,8 @@ TRAIN trust list, the job that re-publishes one, the job that publishes the wall
 inline code of shell scripts that run in pods), and so are helpers, tests and stand-ins under
 `scripts/`. They are listed, with what the code shows of the reason, in
 [Specification changes](../specifications.md#python-programs). State of the deviation: approved by
-the Project Leader on 2027-01-02; the FACIS written agreement is sought and not yet recorded.
+the Project Leader on 2027-01-02; the FACIS written agreement is sought in the next F-05 update and
+not yet recorded.
 
 ## ADR 004 — Identity integration
 

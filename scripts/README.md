@@ -6,7 +6,7 @@ Bash is the language for scripts under `scripts/` per the Technical Development 
 Python programs here (the writer of a TRAIN trust list, helpers that the scripts and CI call, tests
 and stand-ins) and the inline Python of the shell scripts are a declared deviation from that rule:
 [Specification changes](../docs/specifications.md#python-programs). Approved by the Project Leader
-on 2027-01-02; the FACIS written agreement is sought and not yet recorded.
+on 2027-01-02; the FACIS written agreement is sought in the next F-05 update and not yet recorded.
 
 | Script | What |
 |---|---|
