@@ -21,7 +21,9 @@ import threading
 import time
 
 PODS = "/api/v1/namespaces/ztd-m3-b/pods"
-# The pod of this Job comes and goes when the token store's normal hooks run, which is never on production.
+# A pod of this Job comes and goes when the token store's normal hooks run: on an isolated cluster and in
+# production's second pass. Its exit code and image are kept: the gate accepts only a pod that left with 0, and
+# hook-ran.py asks for exactly one in the upgrade it judges. A repeated upgrade runs the hook again.
 HOOK = "Job ztd-token-store-migrate"
 # What kubectl prints when the server refuses to open the watch with HTTP 410, with and without a Status in the answer.
 GONE = re.compile(r"^Error from server( \((Expired|Gone)\):|: too old resource version|: .* status code 410 )", re.M)
@@ -122,6 +124,14 @@ def segment(context, state, baseline):
     return None
 
 
+def migration(pod):
+    """The image of the hook's own container and, once it ended, its exit code. A sidecar's do not count."""
+    def own(containers):
+        return next((c for c in containers or [] if c.get("name") == "migrate"), {})
+    ended = (own(pod.get("status", {}).get("containerStatuses")).get("state") or {}).get("terminated") or {}
+    return {"image": own(pod.get("spec", {}).get("containers")).get("image"), "exit": ended.get("exitCode")}
+
+
 def take(event, state, baseline):
     """Keeps what one event says. Returns why it interrupts the watch, if it does."""
     kind, meta = event["type"], event["object"].get("metadata", {})
@@ -130,6 +140,8 @@ def take(event, state, baseline):
     if kind != "BOOKMARK" and (kind == "DELETED" or meta["uid"] not in baseline):
         seen = {"type": kind, "name": meta["name"], "uid": meta["uid"],
                 "owners": ["%s %s" % (o["kind"], o["name"]) for o in meta.get("ownerReferences") or []]}
+        if seen["owners"] == [HOOK]:
+            seen.update(migration(event["object"]))
         state["events"].append(seen)
         note("POD %(type)s %(name)s %(uid)s" % seen)
     int(meta["resourceVersion"])  # the gate compares them as numbers: anything else interrupts the watch
@@ -203,7 +215,11 @@ def gate(context, resumed, hooks_ran):
         if not os.path.exists(path("state.json")):
             sys.exit("the watch of the pods was never started")
         state = read("state.json")
-        seen = [e for e in state["events"] if not (hooks_ran and e["owners"] == [HOOK])]
+        exits = {}
+        for e in state["events"]:
+            if hooks_ran and e["owners"] == [HOOK]:
+                exits.setdefault(e["uid"], set()).add(e["exit"])
+        seen = [e for e in state["events"] if exits.get(e["uid"], set()) - {None} != {0}]
         pods = ", ".join(sorted({"%(type)s %(name)s" % e for e in seen}))
 
         def refuse(why):

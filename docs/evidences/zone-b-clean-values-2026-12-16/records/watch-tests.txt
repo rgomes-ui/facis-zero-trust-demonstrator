@@ -4,8 +4,23 @@ a known pod changes                                              PASS
 a pod is born and gone between two snapshots                     a pod was born or gone since the watch began: ADDED new-1, DELETED new-1
 a known pod is gone                                              a pod was born or gone since the watch began: DELETED app-1
 the pod of the token store's migration Job                       a pod was born or gone since the watch began: ADDED new-1, DELETED new-1
-the same with --hooks-ran                                        PASS
+the same with --hooks-ran: it was not seen to leave with 0       a pod was born or gone since the watch began: ADDED new-1, DELETED new-1
 another pod with --hooks-ran                                     a pod was born or gone since the watch began: ADDED new-1, DELETED new-1
+the hook's pod runs and leaves with 0, --hooks-ran               PASS
+   the same without --hooks-ran                                  refused
+   the exit codes kept, never the sidecar's                      [None, None, 0, 0]
+   the image kept, never the sidecar's                           registry/token-store@sha256:1
+   an address or a node kept                                     no
+a repeated upgrade: two pods, both leave with 0, --hooks-ran     PASS
+   the same without --hooks-ran                                  refused
+   the exit codes kept, never the sidecar's                      [None, None, 0, 0, None, None, 0, 0]
+   the image kept, never the sidecar's                           registry/token-store@sha256:1
+   an address or a node kept                                     no
+the hook's first pod fails, its second leaves with 0, --hooks-ran a pod was born or gone since the watch began: ADDED migrate-uid-1st, DELETED migrate-uid-1st, MODIFIED migrate-uid-1st
+   the same without --hooks-ran                                  refused
+   the exit codes kept, never the sidecar's                      [None, None, 1, 1, None, None, 0, 0]
+   the image kept, never the sidecar's                           registry/token-store@sha256:1
+   an address or a node kept                                     no
 the server closes the watch early                                the watch of the pods is interrupted: the watch was closed early
 kubectl fails                                                    the watch of the pods is interrupted: kubectl failed with exit 1
 the server sends an error                                        the watch of the pods is interrupted: the server sent an error

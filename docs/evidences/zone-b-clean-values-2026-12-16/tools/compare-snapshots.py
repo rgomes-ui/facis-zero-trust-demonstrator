@@ -1,7 +1,8 @@
 # compare-snapshots.py [--hooks-ran] before.jsonl after.jsonl : PASS when no object was added, lost, recreated or
 # changed, and everything is ready.
-# --hooks-ran: only for an isolated rehearsal in which the token store's normal hooks ran. They delete and create the
-# two schema objects, so a new UID is accepted for these two, with the same content. Never for production.
+# --hooks-ran: only after the token store's normal hooks, on an isolated cluster or in production's second pass. They
+# delete and create the two schema objects, so a new UID is accepted for these two, with the same content. It is not
+# asked for: that the hook ran is proven by hook-ran.py. Never for a pass with --no-hooks.
 import json
 import sys
 

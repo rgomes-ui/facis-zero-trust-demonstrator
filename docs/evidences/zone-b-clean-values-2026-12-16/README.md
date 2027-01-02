@@ -130,7 +130,7 @@ keeps timing out. In the order of the table, the public entry last.
   an interrupted watch stops the writing. Before every write and before a release is accepted, the server has to confirm
   anew, with a bookmark, that every event up to that moment was seen.
 - A -> B and the guard's `200` are tested before and after each release.
-- The token store runs once with `--no-hooks`, after `migrate status` shows nothing pending. Both recorded
+- The token store runs with `--no-hooks` in this first pass, after `migrate status` shows nothing pending. Both recorded
   hooks are checked afterwards. A supervised repeat checks `migrate status` again and keeps `--no-hooks`.
 - Any failure stops the run, and the state is checked. One supervised repeat is possible in the whole run, only for a
   proven `ADM-PROVIDER-DOWN` alone, with the zone unchanged and both routes working.
@@ -150,15 +150,23 @@ an isolated environment, not in production:
 - first the state stored today, with a selector for a node that the environment then loses, so that the
   starting point is the same. The scripts look for `rspf6`, so that node's name must end in it;
 - `run.sh` twice, each with a new `ZTD_WORK`, with `ZTD_CONTEXT` set to that environment and `ZTD_ISOLATED=1`. There
-  the script **runs the normal hooks**, skips the two zone routes and does not require zone B's revision numbers;
+  the script always **runs the normal hooks**, skips the two zone routes and does not require zone B's revision numbers;
 - pass: both runs finish without a manual step, every workload is Ready, and between the two runs no
   object is added, lost or recreated. The exceptions are the ServiceAccount and NetworkPolicy
   `ztd-token-store-schema`, which the hook deletes and creates each time. To compare:
   `python3 tools/compare-snapshots.py --hooks-ran <first ZTD_WORK>/snapshot-before.jsonl <second ZTD_WORK>/snapshot-end.jsonl`.
 
-This environment is not built yet. The second pass in production, after the demonstration, closes the line. It
-needs the normal hooks, which `run.sh` refuses to run on zone B (recognised by the cluster, not by the name of
-the context), so it needs its own approved commit.
+### In production: the second pass
+
+The second pass in production, after the demonstration, closes the line. It deploys the same packages and values again with
+the normal hooks, and needs its own approval. `run.sh` runs them on zone B, recognised by the cluster and not by the name
+of the context, only when `ZTD_FIRST_PASS` names the directory of a first pass that ended there; without it, zone B always
+gets `--no-hooks`. See [The second pass](commands.md#the-second-pass).
+
+Two equal snapshots do not show that a hook ran: a run in which it did not looks the same. So `run.sh` accepts this pass's
+token store only with [`hook-ran.py`](tools/hook-ran.py): Helm's record of the hook in the new revision, and one pod of its
+Job that the watch saw leave with 0, with the image that serves. What it refuses is tested without a cluster by
+[`test-hook-ran.py`](tools/test-hook-ran.py) ([`hook-tests.txt`](records/hook-tests.txt)).
 
 ## Not covered
 

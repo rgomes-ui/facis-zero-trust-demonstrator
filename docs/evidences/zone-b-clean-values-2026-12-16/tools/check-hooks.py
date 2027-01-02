@@ -1,6 +1,8 @@
 # check-hooks.py <recorded hooks>: exactly the four known hooks; prints the one image of both Jobs.
 # check-hooks.py <recorded hooks> <live List>: every recorded field of the ServiceAccount and the
 # NetworkPolicy has the same value live.
+# check-hooks.py <recorded hooks> <live List> --recreated: also, nothing live that is not recorded. The normal hooks
+# make the two objects again from the record, so a label, an annotation or a field added by hand would be lost.
 import json
 import sys
 
@@ -27,6 +29,12 @@ with open(sys.argv[1]) as f:
 found = {k: o["metadata"]["annotations"]["helm.sh/hook"] for k, o in hooks.items()}
 if found != KNOWN:
     sys.exit("unexpected hooks: %s" % found)
+
+
+def content(o):  # what snapshot.sh compares
+    return dict({k: v for k, v in o.items() if k not in ("metadata", "status")}, **{k: o["metadata"].get(k) or {} for k in ("labels", "annotations")})
+
+
 if len(sys.argv) == 2:
     images = {c["image"] for k, o in hooks.items() if k[0] == "Job" for c in o["spec"]["template"]["spec"]["containers"]}
     if len(images) != 1:
@@ -38,4 +46,8 @@ with open(sys.argv[2]) as f:
 bad = ["%s %s" % (k[0], p) for k in KNOWN if k[0] != "Job" for p in missing(hooks[k], live.get(k))]
 if bad:
     sys.exit("live differs from the recorded hook: %s" % bad)
+if sys.argv[3:] == ["--recreated"]:
+    more = ["%s /%s" % (k[0], f) for k in KNOWN if k[0] != "Job" for f, v in content(live[k]).items() if v != content(hooks[k]).get(f)]
+    if more:
+        sys.exit("live holds more than the recorded hook, and the hook would remove it: %s" % more)
 print("schema ServiceAccount and NetworkPolicy: as recorded")

@@ -2,6 +2,7 @@
 # quiet namespace, a pod that is born and gone, and every way in which a watch can end.
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -30,6 +31,15 @@ def send(kind, at=None, **meta):
 def born_and_gone(owner):
     meta = dict(name="new-1", uid="uid-new", ownerReferences=[{"kind": "Job", "name": owner}])
     send("ADDED", **meta); send("DELETED", **meta)
+def migration(uid, code):
+    """The pod of the token store's hook, as a server shows it: it runs beside a sidecar, ends, and is deleted."""
+    image, meta = "registry/token-store@sha256:1", dict(name="migrate-" + uid, uid=uid, ownerReferences=[{"kind": "Job", "name": "ztd-token-store-migrate"}])
+    sidecar = {"name": "istio-proxy", "state": {"terminated": {"exitCode": 143}}}
+    for kind, state in (("ADDED", None), ("MODIFIED", {"running": {}}), ("MODIFIED", {"terminated": {"exitCode": code}}), ("DELETED", {"terminated": {"exitCode": code}})):
+        status = {"podIP": "pod-address"}
+        if state: status["containerStatuses"] = [sidecar, {"name": "migrate", "state": state}]
+        spec = {"nodeName": "node-name", "containers": [{"name": "istio-proxy", "image": "sidecar"}, {"name": "migrate", "image": image}]}
+        print(json.dumps({"type": kind, "object": {"metadata": dict(meta, resourceVersion=now()), "spec": spec, "status": status}}), flush=True)
 does = ""
 for name in (str(n), "all"):
     if os.path.exists(serve + "/" + name): does = open(serve + "/" + name).read(); break
@@ -55,6 +65,9 @@ if does == "http-500": sys.exit('Error from server (InternalError): an error on 
 if does == "late": time.sleep(0.6)
 if does in ("pod", "late"): born_and_gone("other")
 if does == "hook": born_and_gone("ztd-token-store-migrate")
+if does == "migrated": migration("uid-1st", 0)
+if does == "failed-first": migration("uid-1st", 1); migration("uid-2nd", 0)
+if does == "repeated": migration("uid-1st", 0); migration("uid-2nd", 0)
 if does == "gone": send("DELETED", **POD)
 if does in ("changed", "busy"): send("MODIFIED", **POD)
 time.sleep(int(seconds) - 0.1)
@@ -143,8 +156,23 @@ case("a known pod changes", "PASS", _2="changed")
 case("a pod is born and gone between two snapshots", NEW, _2="pod")
 case("a known pod is gone", "a pod was born or gone since the watch began: DELETED app-1", _1="gone")
 case("the pod of the token store's migration Job", NEW, _2="hook")
-case("the same with --hooks-ran", "PASS", "--hooks-ran", _2="hook")
+case("the same with --hooks-ran: it was not seen to leave with 0", NEW, "--hooks-ran", _2="hook")
 case("another pod with --hooks-ran", NEW, "--hooks-ran", _2="pod")
+for name, does, exits, want in (("the hook's pod runs and leaves with 0", "migrated", [None, None, 0, 0], "PASS"),
+                                ("a repeated upgrade: two pods, both leave with 0", "repeated", [None, None, 0, 0] * 2, "PASS"),
+                                ("the hook's first pod fails, its second leaves with 0", "failed-first", [None, None, 1, 1, None, None, 0, 0],
+                                 "a pod was born or gone since the watch began: ADDED migrate-uid-1st, DELETED migrate-uid-1st, MODIFIED migrate-uid-1st")):
+    with tempfile.TemporaryDirectory() as folder:
+        w = Watch(folder, _2=does).start().asked(3)
+        row(name + ", --hooks-ran", w.gate("--hooks-ran"), want)
+        row("   the same without --hooks-ran", "refused" if w.gate().startswith("a pod was born or gone") else "accepted", "refused")
+        with open(folder + "/watch/state.json") as f:
+            kept = json.load(f)["events"]
+        row("   the exit codes kept, never the sidecar's", str([e["exit"] for e in kept]), str(exits))
+        row("   the image kept, never the sidecar's", " ".join({e["image"] for e in kept}), "registry/token-store@sha256:1")
+        row("   an address or a node kept", "yes" if re.search("pod-address|node-name", str(kept)) else "no", "no")
+        w.run.kill()
+        w.run.wait()
 case("the server closes the watch early", DEAD + "the watch was closed early", _2="early")
 case("kubectl fails", DEAD + "kubectl failed with exit 1", _2="exit")
 case("the server sends an error", DEAD + "the server sent an error", _2="500")

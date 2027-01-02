@@ -25,7 +25,7 @@ Postponed until after the demonstration of 18 December. Start only when every on
   a `before` of another commit.
 
 Then one pass, one release after the other, always with `--history-max 0`; the token store after `migrate status`
-and with `--no-hooks`.
+and with `--no-hooks`. What follows describes this first pass; [The second pass](#the-second-pass) says what differs there.
 
 Every `ZTD_WORK`, rehearsals included, holds complete Helm release Secrets. They stay private and outside Git, are kept
 until the channel cutover is over, and are then all deleted. `run.log` and `watch/*.err` can hold addresses, for example in a connection error, and
@@ -92,7 +92,7 @@ the six revisions and both routes again, then:
      -f values/<release>.values.yaml --server-side=true --history-max 0 --wait --timeout 5m
    ```
 
-   with `--no-hooks` for `ztd-token-store` on zone B, in a supervised repeat too.
+   with `--no-hooks` for `ztd-token-store` in the first pass on zone B, in a supervised repeat too.
 4. The release is `deployed`, one revision later. The snapshot is unchanged, no pod was born or gone, and both routes pass. Then that revision is read back and does not name the removed node; its
    values are the approved file's, its computed values the approved package's defaults with them on top, and its
    manifest and hooks the rehearsed ones, images included. Values are compared as canonical JSON, which keeps the types:
@@ -106,8 +106,8 @@ direct mode, as JSON, which is YAML too, with its hash, and compares the zone an
 Every object of the kinds listed in `tools/snapshot.sh`, ReplicaSets and EndpointSlices included, Secrets not: UID, owners, generation and observed generation, content, readiness;
 for pods also restarts and the image ID of each running container; for EndpointSlices the pods that are ready.
 Any difference is a FAIL, **also a new UID of the ServiceAccount or the NetworkPolicy
-`ztd-token-store-schema`**: with `--no-hooks` nothing may recreate them. Only on an isolated cluster, after
-the normal hooks ran, does `run.sh` accept a new UID for these two.
+`ztd-token-store-schema`**: with `--no-hooks` nothing may recreate them. Only after the normal hooks, in the second
+pass or on an isolated cluster, does `run.sh` accept a new UID for these two.
 
 ### The watch of the pods
 
@@ -134,7 +134,8 @@ bookmark that comes after that question and reaches that version. An earlier pro
   closed: the run ends here and a new one needs a new approval, also before the first write. This wins over everything
   that happens at the same moment, and the message says it first, also when a pod was born or gone.
 - **A pod was born or gone**, whatever the reason: nothing more is written and the run ends here. `watch/state.json`
-  names the pod and its owner.
+  names the pod and its owner. The one exception is the migration hook's own pod, once the upgrade of the token store
+  with the normal hooks began, and only when it was seen to leave with 0.
 
 `a pod was born or gone since the watch began` and `the zone changed; the watch of the pods is intact` are said only
 after the server has confirmed the watch. When the message is about the watch itself, that comes first, whatever it adds
@@ -186,7 +187,8 @@ passed. Every step ends with their number so far, when there are any. List them 
 more than one line) and report all of them with the result, whatever the next warm-up did, and
 those of every earlier `ZTD_WORK` of the day too.
 
-No pod should be created by this run, because the live pod templates do not change. If one is created all the same, its
+No pod should be created by this run, because the live pod templates do not change; in the second pass, none but the
+migration hook's. If one is created all the same, its
 first creation can be refused; the ReplicaSet controller then tries again by itself. Helm does not report that refusal:
 it waits, and can end with a timeout, for which there is no `repeat`. The reason is in the events, which are only read:
 
@@ -195,6 +197,54 @@ kubectl --context zerotrust-b -n ztd-m3-b get events --field-selector reason=Fai
 ```
 
 A new pod or ReplicaSet is a changed zone, whatever the reason and even when it is ready in the end: the run stops.
+
+## The second pass
+
+It deploys the same packages and values again, now with the token store's normal hooks, which is what the acceptance line
+asks for. It is a run of its own: its own approval, which names its commit, its own window and a new `ZTD_WORK`. Everything
+on this page holds for it too, with these differences.
+
+**To start it**, one more variable in both terminals, then `watch`, `before`, the six `upgrade` and `end` as above:
+
+```bash
+export ZTD_FIRST_PASS=<the ZTD_WORK of the first pass>
+```
+
+Without that variable, zone B always gets `--no-hooks`. It is fixed by `before`: a later step in which it was set or unset
+stops before it writes.
+
+**What it starts from.** Not revisions 9, 6, 6, 4, 12 and 6, but the six that the first pass verified. `before` reads them
+from that directory and stops unless it is a first pass that ended on this same cluster, with the same package hashes and
+values files, and no release has moved since. So:
+
+- the checkout holds the first pass's commit too: what it deployed is read from there;
+
+- keep the first pass's `ZTD_WORK` whole until the second has ended;
+- nobody upgrades or rolls back any of the six between the two passes. The channel cutover upgrades `ztd-edge`: it comes
+  after the second pass. If it came first, `before` stops, and going on needs a new approval;
+- nothing was added by hand to the ServiceAccount and the NetworkPolicy `ztd-token-store-schema`, not even a label: the
+  hook makes both again from the chart and would remove it. `before` compares them whole and stops. This can be looked at
+  any day before, reading only.
+
+**What the hook does.** Helm deletes the ServiceAccount and the NetworkPolicy `ztd-token-store-schema` and creates them
+again, then creates the Job `ztd-token-store-migrate`, waits for it and deletes it. Its pod runs `migrate up`, which has
+nothing to apply: `migrate status` has just shown that, and a pending migration stops the run before the write.
+
+**What must be true afterwards**, besides all the checks of the first pass. That a snapshot is unchanged does not show that
+a hook ran, so this is asked for:
+
+- Helm's own record of the new revision says that the hook ran to success;
+- the watch saw, since right before the upgrade, exactly one pod of that Job. It had the image that serves and left with 0;
+- `migrate status` gives the same answer, byte for byte, as before the upgrade.
+
+**Admission.** The hook's Job and its pod are really created, so each has to pass the signature check, in the time the provider
+has for it. The rehearsals do not create them. The time limit of the admission provider is therefore settled before this pass.
+
+- The Job is refused: Helm stops at once, and when `ADM-PROVIDER-DOWN` is the only error, `check` allows the one `repeat`.
+- The pod is refused: the Job's controller tries again by itself. If that takes longer than Helm waits, five minutes, the
+  upgrade fails with a timeout, the Job stays and there is no `repeat`.
+- The hook ran and a later object is refused: a `repeat` runs the hook a second time. That is expected, and both pods must
+  have left with 0.
 
 ## When something fails
 
@@ -216,6 +266,9 @@ A new pod or ReplicaSet is a changed zone, whatever the reason and even when it 
 | `check` says the zone changed, but no object of this release did (a pod restarted, someone else wrote) | Stop; no rollback. The run ends here: the releases that passed stay clean, the others need a new approval with their new starting revisions |
 | An object of a release that had already passed changed | Its only rollback target is the revision that this run verified, the number in `$ZTD_WORK/done-<release>`. `$run clean-revision <release> <revision>` refuses any other, and compares that one again with the approved values and the rehearsed manifest and hooks. Then, with its own approval, `helm --kube-context zerotrust-b -n ztd-m3-b rollback <release> <revision> --server-side=true --history-max 0 --wait --timeout 5m`, with `--no-hooks` for the token store. A rollback ends the run |
 | An object of a release that has not passed changed | Never roll back: every earlier revision puts the removed node back, and one without it could still hold an older image. With its own approval, check `recovery.sha256`, then `kubectl --context zerotrust-b -n ztd-m3-b apply --server-side --field-manager=helm -f $ZTD_WORK/rehearsal/<release>.objects.json`, first with `--dry-run=server` |
+| Second pass: after `check`, `missing after` or `new object` names `ztd-token-store-migrate` or `ztd-token-store-schema` | The hook failed or timed out, or its finished pod was still there after the minute that `check` waits. When the only such line is a pod and no Job is left, run `check` again. Otherwise stop; the run ends here. The store itself was not touched: Helm runs the hook before it updates anything else. Read the Job's log and events. What the hook left behind is replaced by the next run of the hooks; removing it by hand is another write, with its own approval |
+| Second pass: `the migration hook is not proven`, or `the hook changed the schema` | Stop; the run ends here. The zone was compared first and matches the first snapshot, but this revision is not what the second pass must show. `ztd-token-store` is not accepted and `ztd-edge` is not upgraded; going on needs a new approval |
+| `'before' passed for the other pass` | This step wrote nothing. Set or unset `ZTD_FIRST_PASS` as it was for `before`, in this terminal, and run the same step again |
 | The release stays `pending-upgrade` | Stop. Removing the pending record is another write, with its own approval |
 
 ## The channel cutover that follows

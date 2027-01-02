@@ -1,0 +1,17 @@
+$ python3 tools/test-hook-ran.py
+the hook ran                                                     PASS
+another release's pod came and went too: the gate's to refuse    PASS
+it did not run: --no-hooks                                       refused: Helm did not run it to success in revision 14: no run recorded
+Helm keeps no record of a run                                    refused: Helm did not run it to success in revision 14: no run recorded
+Helm says that it ran, and no pod was seen                       refused: the watch saw 0 pods of it, not 1
+a pod was seen, and Helm says that it failed                     refused: Helm did not run it to success in revision 14: Failed
+its pod left with 1                                              refused: its pod was not seen to leave with 0: [1]
+its pod was not seen to end                                      refused: its pod was not seen to leave with 0: no exit code
+two pods, the second left with 0                                 refused: the watch saw 2 pods of it, not 1
+its pod ran another image                                        refused: its pod ran registry/token-store@sha256:2, not the image that serves
+its pod's image is not known                                     refused: its pod ran None, not the image that serves
+the record is another revision's                                 refused: the release is at revision 13, not 14
+the release has no such hook                                     refused: Helm records 0 of it
+a repeat: it ran in the failed upgrade too                       PASS
+a repeat: it ran only in the failed upgrade                      refused: the watch saw 0 pods of it, not 1
+RESULT: PASS, 15 cases

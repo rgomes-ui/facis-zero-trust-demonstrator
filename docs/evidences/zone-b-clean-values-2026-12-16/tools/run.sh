@@ -13,6 +13,9 @@
 # ZTD_CONTEXT          kubectl context. Production is recognised by the cluster, not by this name
 # ZTD_ISOLATED=1       required on any other cluster, refused on production: runs the token store's normal hooks,
 #                      skips the routes and the approved revision numbers
+# ZTD_FIRST_PASS       production only, and only for the second pass: the ZTD_WORK of the first, which must have ended.
+#                      Starts from the revisions that pass verified and runs the token store's normal hooks.
+#                      Without it, production runs the token store with --no-hooks
 # ZTD_APPROVED_COMMIT  the 40-character commit the approval names
 # ZTD_PACKAGES         directory of the six approved packages
 # ZTD_WORK             private directory outside the repository, a new one per run
@@ -25,10 +28,11 @@ unset "${!HELM_KUBE@}"
 unset PYTHONPATH
 # How long one segment of the watch lasts
 watch_seconds=10
-usage() { sed -n 2,19p "$0" >&2; exit 2; }
+usage() { sed -n 2,22p "$0" >&2; exit 2; }
 stop() { echo "STOP: $*" >&2; exit 1; }
 here=$(cd "$(dirname "$0")/.." && pwd)
 context=${ZTD_CONTEXT:?} approved=${ZTD_APPROVED_COMMIT:?} packages=${ZTD_PACKAGES:?} work=${ZTD_WORK:?}
+first=${ZTD_FIRST_PASS:-}
 # SHA-256 of the UID of zone B's kube-system namespace
 production_id=7e079fc53dd0540978cf4561bc672ef5f42768b933b37c6a6bea7c6b47d4d519
 releases="ztd-resource ztd-participant ztd-connector ztd-guard ztd-token-store ztd-edge"
@@ -55,7 +59,8 @@ tools() {
   case $(helm version --short) in v4.3.0*) ;; *) stop "Helm 4.3.0 is needed" ;; esac
 }
 
-# Which cluster is this? Sets $production. The cluster that passed 'before' is the only one for this $ZTD_WORK.
+# Which cluster is this, and which pass? Sets $production and $normal_hooks. The cluster that passed 'before' is the
+# only one for this $ZTD_WORK, and so is the pass.
 cluster() {
   uid=$(kubectl --context "$context" get namespace kube-system -o jsonpath='{.metadata.uid}') || stop "cannot read the cluster's identity"
   [ -n "$uid" ] || stop "the cluster has no identity"
@@ -65,9 +70,15 @@ cluster() {
     production=yes
     [ -z "${ZTD_ISOLATED:-}" ] || stop "this is production: ZTD_ISOLATED is refused"
     [ "$context" = zerotrust-b ] || stop "this is production: use its context zerotrust-b, the one the route check reads"
+    normal_hooks=no
+    [ -z "$first" ] || normal_hooks=yes
   else
-    production=no
+    production=no normal_hooks=yes
     [ "${ZTD_ISOLATED:-}" = 1 ] || stop "this is not zone B: set ZTD_ISOLATED=1 if that is meant"
+    [ -z "$first" ] || stop "this is not zone B: ZTD_FIRST_PASS is refused"
+  fi
+  if [ -e "$work/normal-hooks" ]; then
+    [ "$normal_hooks" = "$(cat "$work/normal-hooks")" ] || stop "'before' passed for the other pass: ZTD_FIRST_PASS was set or unset since"
   fi
 }
 
@@ -166,7 +177,7 @@ watched() {
 
 unchanged() {
   hooks_ran='' same=yes
-  if [ "$production" = no ] && [ -e "$work/started-ztd-token-store" ]; then hooks_ran=--hooks-ran; fi
+  if [ "$normal_hooks" = yes ] && [ -e "$work/started-ztd-token-store" ]; then hooks_ran=--hooks-ran; hook_gone; fi
   snapshot "$1"
   python3 "$here/tools/compare-snapshots.py" ${hooks_ran:+"$hooks_ran"} "$work/snapshot-before.jsonl" "$work/snapshot-$1.jsonl" || same=no
   [ "$same" = yes ] || echo "the zone is not what it was in the first snapshot"
@@ -182,16 +193,59 @@ hooks_known() {
   image=$(k get deploy ztd-token-store -o jsonpath='{.spec.template.spec.containers[?(@.name=="server")].image}') || stop "cannot read the token store"
   [ "$image" = "$(cat "$work/hook-image.txt")" ] || stop "the serving image is not the hook's"
   k get serviceaccount,networkpolicy ztd-token-store-schema -o json > "$work/schema-objects.json" || stop "a schema object is missing"
-  python3 "$here/tools/check-hooks.py" "$work/stored/ztd-token-store.hooks.yaml" "$work/schema-objects.json" || stop "a schema object drifted"
+  recreated=
+  [ "$normal_hooks" = no ] || recreated=--recreated
+  python3 "$here/tools/check-hooks.py" "$work/stored/ztd-token-store.hooks.yaml" "$work/schema-objects.json" ${recreated:+"$recreated"} ||
+    stop "a schema object drifted"
 }
 
 # `migrate status`, read only, in the serving container, whose image is the hook's. Exit 3 is a pending or an
-# edited migration.
+# edited migration. $1 names the answer's file.
 schema_current() {
-  k exec deploy/ztd-token-store -c server -- /token-store migrate status > "$work/migrate-status.json" || stop "migrate status: exit $?"
-  jq -e '.current == .latest and (.applied | length) == .latest and ((.drift // []) | length) == 0' "$work/migrate-status.json" > /dev/null ||
+  k exec deploy/ztd-token-store -c server -- /token-store migrate status > "$work/migrate-status-$1.json" || stop "migrate status: exit $?"
+  jq -e '.current == .latest and (.applied | length) == .latest and ((.drift // []) | length) == 0' "$work/migrate-status-$1.json" > /dev/null ||
     stop "the schema is not exactly the image's"
-  echo "database: version $(jq -r .current "$work/migrate-status.json"), nothing pending, no drift"
+  echo "database: version $(jq -r .current "$work/migrate-status-$1.json"), nothing pending, no drift"
+}
+
+# Helm deletes the hook's Job when it succeeds and does not wait for its pod, also when a later object of the release
+# is refused. What is still there after a minute is for the snapshot to report.
+hook_gone() {
+  for _ in $(seq 30); do
+    left=$(k get jobs,pods -l app.kubernetes.io/name=ztd-token-store,app.kubernetes.io/component=schema -o name) || stop "cannot read the hook's Job"
+    [ -n "$left" ] || return 0
+    sleep 2
+  done
+}
+
+# The normal hooks were asked for: did the migration hook run in revision $1? A snapshot only allows its traces, so a
+# hook that never ran would pass there. Read after `watched`, when the watch holds every event of the upgrade.
+hook_ran() {
+  h status ztd-token-store -o json > "$work/hook-release.json" || stop "cannot read the release"
+  python3 "$here/tools/hook-ran.py" "$work/watch-before-hook.json" "$work/watch/state.json" "$work/hook-release.json" \
+    "$1" "$(cat "$work/hook-image.txt")" ||
+    stop "ztd-token-store: the migration hook is not proven"
+  schema_current after
+  cmp -s "$work/migrate-status-ready.json" "$work/migrate-status-after.json" || stop "the hook changed the schema: it had nothing to apply"
+}
+
+# What the second pass starts from: a first pass on this cluster that ended, with the same packages and values. Sets
+# $from, the revisions it verified.
+first_pass() {
+  first=$(cd "$first" && pwd -P) || stop "cannot read ZTD_FIRST_PASS"
+  [ "$first" != "$work" ] || stop "ZTD_FIRST_PASS is this ZTD_WORK: take a new directory"
+  [ "$(cat "$first/cluster" 2> /dev/null)" = "$id" ] || stop "the first pass did not run on this cluster"
+  # The file is not there when the first pass ran with a version of this script from before the second existed
+  [ ! -e "$first/normal-hooks" ] || [ "$(cat "$first/normal-hooks")" = no ] || stop "ZTD_FIRST_PASS is itself a second pass"
+  [ -e "$first/watch/stop" ] || stop "the first pass did not end"
+  from=
+  for r in $releases; do from="$from $(cat "$first/done-$r")" || stop "the first pass did not verify $r"; done
+  from=${from# }
+  # The packages' hashes and the values, by the commit that passed 'before' there
+  read -r commit _ < "$first/before-passed" || stop "the first pass has no 'before'"
+  was=$(git -C "$here" ls-tree -r "$commit" -- packages.sha256 values) || stop "cannot read what the first pass deployed: fetch its commit $commit"
+  is=$(git -C "$here" ls-tree -r "$approved" -- packages.sha256 values) || stop "cannot read what this pass deploys"
+  [ -n "$was" ] && [ "$was" = "$is" ] || stop "the first pass deployed other packages or values"
 }
 
 before() {
@@ -200,6 +254,7 @@ before() {
   tools; inputs; cluster; fresh; watched; provider; statuses; routes before
   mkdir -p "$work/archive" "$work/stored"
   echo "$id" > "$work/cluster"
+  echo "$normal_hooks" > "$work/normal-hooks"
   for r in $releases; do
     h history "$r" --max 1000 -o json > "$work/archive/$r.history.json" || stop "$r: no history"
     k get secret -l "owner=helm,name=$r" -o json > "$work/archive/$r.json" || stop "$r: no archive"
@@ -212,8 +267,10 @@ before() {
   done
   hooks_known
   if [ "$production" = yes ]; then
+    from="9 6 6 4 12 6"
+    [ -z "$first" ] || first_pass
     now=$(for r in $releases; do cat "$work/expected-$r"; done | xargs)
-    [ "$now" = "9 6 6 4 12 6" ] || stop "revisions $now, approved for 9 6 6 4 12 6"
+    [ "$now" = "$from" ] || stop "revisions $now, approved for $from"
   fi
   snapshot before
   [ "$(jq -r 'select(.kind == "Pod") | .uid' "$work/snapshot-before.jsonl" | sort)" = "$(jq -r 'keys[]' "$work/watch/baseline.json" | sort)" ] ||
@@ -285,8 +342,8 @@ write() {
   hooks=()
   if [ "$r" = ztd-token-store ]; then
     hooks_known
-    schema_current
-    [ "$production" = no ] || hooks=(--no-hooks)
+    schema_current ready
+    [ "$normal_hooks" = yes ] || hooks=(--no-hooks)
   fi
   rehearse "$r" 3 warm
   unchanged "$r-ready"
@@ -297,6 +354,7 @@ write() {
   inputs
   # The last thing before the write: nothing that takes time may come between.
   watched
+  if [ "$r" = ztd-token-store ]; then cp "$work/watch/state.json" "$work/watch-before-hook.json"; fi
   echo "$(date -u +%FT%TZ) UPGRADE $r from revision $(cat "$work/expected-$r") ${hooks[*]:-}"
   if [ "${2:-}" = repeat ]; then echo "$r" > "$work/repeated"; fi
   echo $(($(cat "$work/expected-$r") + 1)) > "$work/expected-$r"
@@ -313,10 +371,13 @@ finish() {
   revisions
   new=$(cat "$work/expected-$1")
   statuses
+  with_hooks=no
+  if [ "$1" = ztd-token-store ]; then with_hooks=$normal_hooks; fi
   # The zone first: whatever is wrong with the recorded revision, this says whether a live object changed.
   unchanged "$1"
   routes "$1"
   clean "$1" "$new"
+  [ "$with_hooks" = no ] || hook_ran "$new"
   watched
   echo "$new" > "$work/done-$1"
   echo "PASS $1: revision $new"
@@ -372,6 +433,8 @@ end() {
   [ -z "$moved" ] || stop "moved since their upgrade:$moved"
   unchanged end
   routes end
+  # Once more: since then the watch lets the pods of the hook's Job through, whoever made them.
+  [ "$normal_hooks" = no ] || hook_ran "$(cat "$work/done-ztd-token-store")"
   watched
   touch "$work/watch/stop"
   echo "PASS end: the clean revisions above are the rollback targets"
