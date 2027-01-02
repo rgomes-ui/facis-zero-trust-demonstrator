@@ -131,9 +131,10 @@ You need:
   file over the committed file to install it, the copy being the fallback if that run fails (see the
   install values below). From a committed file alone the installer
   refuses `ztd-atls-gateway` as an unknown release (`install.sh`, `unknown release`);
-- the tools of [Before you start](osc.md#before-you-start): Helm v4.3.0, kubectl, `jq`, `curl`,
-  `openssl`, `python3` with PyYAML, istioctl 1.31.5 and the `cilium` CLI. `install.sh` also needs
-  `sha256sum` or `shasum`, and Go to deliver attestation material (its header).
+- the tools of [Before you start](osc.md#before-you-start): bash 4.4 or later, Helm v4.3.0,
+  kubectl, istioctl 1.31.5, `jq`, `curl`, `openssl`, `git`, `timeout`, `base64`, `sha256sum` or
+  `shasum`, and `python3` with PyYAML. `install.sh` also needs Go to deliver attestation material
+  (its header).
   `scripts/train-resolve/zone-read.sh` needs kubectl, go, jq, curl and openssl (its header);
 - the kube contexts `zerotrust-a` and `zerotrust-b`. Decision of 9 December 2026: every run of
   `scripts/install-zone/install.sh` has `KUBE_CONTEXT` and `ZONE_VALUES` exported. Without them the

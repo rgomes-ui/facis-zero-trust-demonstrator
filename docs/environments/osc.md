@@ -39,8 +39,12 @@ You need:
   ([Workload identity](../workload-identity.md#the-trust-domain));
 - the DNS zone delegation for the trust framework in place before the trust-list steps (5 to 7),
   which resolve the trust framework's records;
-- Helm v4.3.0, the version the pipeline pins, kubectl, `jq`, `curl`, `openssl` and `python3` with
-  PyYAML (the zone installer and the proof), istioctl 1.31.5 and the `cilium` CLI;
+- the tools of the zone installer and the proof: bash 4.4 or later, Helm v4.3.0 (the version the
+  pipeline pins), kubectl, istioctl 1.31.5, `jq`, `curl`, `openssl`, `git`, `timeout`, `base64`,
+  `sha256sum` or `shasum`, and `python3` with PyYAML. The proof refuses to start on an older bash
+  or without one of the tools, before it reads the cluster; it does not check the versions of Helm
+  and istioctl. The `cilium` CLI is not needed on a participant cluster: it is used only on kind,
+  where `scripts/dev/kind-cilium-up.sh` needs it to prepare the cluster;
 - this repository checked out.
 
 Check the version first — everything below assumes 1.29 or later, and the mesh needs 1.33 or later:

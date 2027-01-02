@@ -47,8 +47,8 @@
 # Exit status:
 #   0        every check passed
 #   1-124    the number of failed checks (capped at 124); the evidence is written
-#   125      refused or not run (an argument, CI, a missing tool, the context guard, a run directory
-#            inside the repository): nothing written
+#   125      refused or not run (an argument, CI, a bash older than 4.4, a missing tool, the context
+#            guard, a run directory inside the repository): nothing written
 #   130/143  interrupted (INT/TERM); on a participant cluster the zone is torn down once the run has
 #            reached the clean slate (section 1), and left as found before it; no evidence
 #
@@ -109,17 +109,29 @@ case $# in
   *) usage >&2; echo "verify-mesh-identity: takes no arguments" >&2; exit 125;;
 esac
 proof_refuse_ci
-# The tools a run needs besides a shell's basic utilities, looked for before the cluster is read: the
-# run uninstalls the zone, and a tool found missing halfway makes checks fail that say nothing about
-# the zone (without istioctl, the checks that read a proxy's leaf certificate and its sync status).
-# A tool counts when PATH holds an executable file of its name. kind and the cilium CLI are not among
-# them: the proof only records their versions.
+# The shell and the tools a run needs besides a shell's basic utilities, looked for before the
+# cluster is read: the run uninstalls the zone, and a tool found missing halfway makes checks fail
+# that say nothing about the zone (without istioctl, the checks that read a proxy's leaf certificate
+# and its sync status).
+# bash 4.4 or later: the proof uses mapfile and associative arrays (4.0), and expands arrays that
+# may be empty under set -u, which is an error up to 4.3.
+if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
+  echo "verify-mesh-identity: bash $BASH_VERSION ($BASH) is too old, 4.4 or later is needed; the cluster was not read or changed" >&2
+  exit 125
+fi
+# A tool counts when PATH holds an executable file of its name. sha256sum or shasum, either one, is
+# the installer's: it checks the charts' pinned digests with it. kind and the cilium CLI are not
+# among the tools: the proof only records their versions.
 for tool in kubectl helm jq curl openssl git timeout base64 istioctl python3; do
   if ! tool_path=$(type -P "$tool") || [ ! -x "$tool_path" ]; then
     echo "verify-mesh-identity: missing tool: $tool (no executable file of that name in PATH); the cluster was not read or changed" >&2
     exit 125
   fi
 done
+if { ! tool_path=$(type -P sha256sum) || [ ! -x "$tool_path" ]; } && { ! tool_path=$(type -P shasum) || [ ! -x "$tool_path" ]; }; then
+  echo "verify-mesh-identity: missing tool: sha256sum or shasum (no executable file of either name in PATH); the cluster was not read or changed" >&2
+  exit 125
+fi
 if ! python3 -c 'import yaml; yaml.safe_load' 2>/dev/null; then
   echo "verify-mesh-identity: missing tool: PyYAML (python3 cannot import it); the cluster was not read or changed" >&2
   exit 125

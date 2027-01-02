@@ -442,18 +442,20 @@ no plane, control-plane or release namespace, no SPIRE or Istio CRD and no admis
 behind. The registration-failure step labels `kube-public` (ignored by the controller-manager on
 every cluster) as a plane for its duration, and unlabels and empties it again.
 
-Needs `kubectl`, `helm` (v4.3.0), `istioctl` 1.31.5, `jq`, `curl`, `openssl`, `git`, `timeout`,
-`base64` and `python3` with PyYAML: a run that finds one of them missing names it and stops before
-the cluster is read. `kind` (on kind) and the `cilium` CLI are not needed by the run, which only
-records their versions where they are installed; `environment.json` holds the versions of these two,
-of `kubectl`, of `helm` and of `istioctl`. The umbrella's
+Needs bash 4.4 or later, `kubectl`, `helm` (v4.3.0), `istioctl` 1.31.5, `jq`, `curl`, `openssl`,
+`git`, `timeout`, `base64`, `sha256sum` or `shasum`, and `python3` with PyYAML: a run that finds
+bash older or one of the tools missing says which and stops before the cluster is read. `kind` (on
+kind) and the `cilium` CLI are not needed by the run, which only records their versions where they
+are installed (`scripts/dev/kind-cilium-up.sh` needs both to prepare the kind cluster);
+`environment.json` holds the versions of these two, of `kubectl`, of `helm` and of
+`istioctl`. The umbrella's
 dependencies must be built first, or release `ztd` does not render (the two `helm` commands of
 "Upgrading a zone in place" in `scripts/install-zone/README.md`). It refuses to run under
 CI (`CI` set): the evidence is the record of a run on a cluster, never written by a pipeline. The
 exit status is 0 when every check passed, the number of failed checks (1 to 124, capped at 124)
-otherwise, 125 when the run was refused or not started (an argument, `CI`, a missing tool, the
-context guard, a run directory inside the repository: nothing written), and 130 or 143 when it was
-interrupted.
+otherwise, 125 when the run was refused or not started (an argument, `CI`, a bash older than 4.4,
+a missing tool, the context guard, a run directory inside the repository: nothing written), and 130
+or 143 when it was interrupted.
 
 The stand-in pods run the images the umbrella's own verification uses (agnhost, curl) and SPIRE's
 agent image as the Workload API client; nothing about them is consumed by a zone.
