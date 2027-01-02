@@ -1,0 +1,41 @@
+$ tools/two-passes-kind.sh <kubeconfig> <packages> <new directory>
+commit 8ba22e898a66783edd14c26286c2ad51ce0842e2; Helm v4.3.0+gbec5b06; Kubernetes v1.35.8; 2027-01-02T16:28:21Z
+== first pass, as on zone B: from revisions 6 6 6 6 19 6, no ZTD_FIRST_PASS
+PASS  first pass: six releases upgraded and verified, 210 s
+PASS  first pass: --no-hooks for the token store, and for no other
+PASS  first pass: Helm records no run of the migration hook, no pod of it was seen, the two schema objects keep their UIDs
+== second pass: what is refused before anything is written
+PASS  refused, first pass 'none': STOP: revisions 7 7 7 7 20 7, approved for 6 6 6 6 19 6
+PASS  refused, first pass 'itself': STOP: ZTD_FIRST_PASS is this ZTD_WORK: take a new directory
+PASS  refused, first pass 'running': STOP: the first pass did not end
+PASS  refused, first pass 'other-cluster': STOP: the first pass did not run on this cluster
+PASS  refused, first pass 'unverified': STOP: the first pass did not verify ztd-edge
+PASS  refused, first pass 'other-values': STOP: the first pass deployed other packages or values
+PASS  refused, first pass 'other-revision': STOP: revisions 7 7 7 7 20 7, approved for 7 7 7 99 20 7
+PASS  refused, first pass 'second': STOP: ZTD_FIRST_PASS is itself a second pass
+PASS  refused, first pass 'isolated': STOP: this is not zone B: ZTD_FIRST_PASS is refused
+PASS  the nine refusals wrote no revision
+== second pass: from revisions 7 7 7 7 20 7, with ZTD_FIRST_PASS
+PASS  refused, ZTD_FIRST_PASS forgotten for the token store: it would have run with --no-hooks
+PASS  second pass: six releases upgraded and verified, 179 s
+PASS  second pass: six upgrades, none with --no-hooks
+PASS  second pass: migration hook: ran once in revision 21, pod ztd-token-store-migrate-l6vzm b24a43c5-5ae5-4f85-bd26-49f477ae49fb, exit 0, with the image that serves; no other pod was born or gone; the two schema objects are new
+PASS  second pass: migrate status answers the same before and after the hook, byte for byte
+PASS  both passes: objects before=105 after=105 same UID=103; none added, lost, recreated or changed but the hook's own two
+== control: the hooks are expected and do not run
+PASS  control: the migration hook: Helm did not run it to success in revision 22: no run recorded
+PASS  control: the snapshots before and after that upgrade do pass, and the release was not accepted
+== a label added by hand to the schema ServiceAccount: the hook would remove it
+PASS  before: live holds more than the recorded hook, and the hook would remove it: ['ServiceAccount /labels']
+== the admission provider times out once, on: UPDATE Deployment
+PASS  upgrade stopped: Upgrade "ztd-token-store" failed: server-side apply failed for object ztd-m3-b/ztd-token-store apps/v1, Kind=Deployment: admission webhook "validation.gatekeeper.sh" denied the request: [ztd-verified-images] ADM-PROVIDER-DOWN: verification did not finish within 1s 
+PASS  the Job is gone and its finished pod is not yet, when 'check' begins: pod/ztd-token-store-migrate-cnjlk
+PASS  check: the live objects are unchanged, one repeat is possible
+PASS  repeat: migration hook: ran once in revision 24, pod ztd-token-store-migrate-rpmlg bcb74a05-2972-4331-be49-0fd37431f931, exit 0, with the image that serves
+PASS  the hook's pods in both tries: 2
+== the admission provider times out once, on: CREATE Job
+PASS  upgrade stopped: Upgrade "ztd-token-store" failed: pre-upgrade hooks failed: warning: Hook pre-upgrade token-store/templates/migrate-job.yaml failed: server-side apply failed for object ztd-m3-b/ztd-token-store-migrate batch/v1, Kind=Job: admission webhook "validation.gatekeeper.sh" denied the request: [ztd-verified-images] ADM-PROVIDER-DOWN: verification did not finish within 1s 
+PASS  check: the live objects are unchanged, one repeat is possible
+PASS  repeat: migration hook: ran once in revision 26, pod ztd-token-store-migrate-7vvhp d204132a-6596-4160-8332-2aa0700e4500, exit 0, with the image that serves
+PASS  the hook's pods in both tries: 1
+verdict: all checks passed

@@ -218,7 +218,6 @@ from that directory and stops unless it is a first pass that ended on this same 
 values files, and no release has moved since. So:
 
 - the checkout holds the first pass's commit too: what it deployed is read from there;
-
 - keep the first pass's `ZTD_WORK` whole until the second has ended;
 - nobody upgrades or rolls back any of the six between the two passes. The channel cutover upgrades `ztd-edge`: it comes
   after the second pass. If it came first, `before` stops, and going on needs a new approval;

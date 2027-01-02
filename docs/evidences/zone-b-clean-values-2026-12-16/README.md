@@ -89,8 +89,9 @@ then ran its checks and rehearsals on the zone ([`before.txt`](records/before.tx
 since then `before` also needs the watch of the pods and two ready endpoints of the provider, checks the types of the
 rehearsed values, records its commit and time, and ignores variables that redirect Helm or Python. This version never ran
 on the zone; the deploy starts with it. The
-`upgrade`, `check`, `repeat`, `end` and `intact` steps were tried only against simulated `helm` and `kubectl`
-([`simulated-run.txt`](records/simulated-run.txt)). What a snapshot comparison
+`upgrade`, `check`, `repeat`, `end` and `intact` steps were tried against simulated `helm` and `kubectl`
+([`simulated-run.txt`](records/simulated-run.txt)), and all but `intact` also with the real ones, on
+[kind](#both-passes-on-kind). What a snapshot comparison
 accepts and refuses is tested by [`test-snapshots.py`](tools/test-snapshots.py), which needs no cluster
 ([`snapshot-tests.txt`](records/snapshot-tests.txt)): a new UID of the schema ServiceAccount alone is a FAIL.
 [`test-values.py`](tools/test-values.py) does the same for the types of the values
@@ -167,6 +168,34 @@ Two equal snapshots do not show that a hook ran: a run in which it did not looks
 token store only with [`hook-ran.py`](tools/hook-ran.py): Helm's record of the hook in the new revision, and one pod of its
 Job that the watch saw leave with 0, with the image that serves. What it refuses is tested without a cluster by
 [`test-hook-ran.py`](tools/test-hook-ran.py) ([`hook-tests.txt`](records/hook-tests.txt)).
+
+### Both passes on kind
+
+On 2 January 2027 both passes ran on a throwaway kind cluster (Kubernetes 1.35.8, x86_64) with the real Helm 4.3.0
+([`two-passes-kind.txt`](records/two-passes-kind.txt)). [`two-passes-kind.sh`](tools/two-passes-kind.sh) runs them on the
+cluster that [the kind proof of the six releases](../m3-releases-redeploy-kind-2026-12-17/README.md) leaves behind, and takes
+the way that `run.sh` takes on zone B: in a scratch clone, the identity and the start revisions of zone B are replaced by that
+cluster's.
+
+| What was done | What `run.sh` did |
+|---|---|
+| The first pass | Six releases upgraded and verified. `--no-hooks` for the token store only; no run of the hook in Helm's record, no pod of it |
+| The second pass | Six releases upgraded and verified, none with `--no-hooks`. The hook ran once, in one pod, exit 0; `migrate status` answered the same before and after |
+| Both, compared from start to end | 105 objects; none added, lost, recreated or changed but the hook's own two |
+| The second pass started without, or from the wrong, first pass: nine ways | Stopped each time, no revision written |
+| `ZTD_FIRST_PASS` forgotten for one step | Stopped before the write |
+| Control: the hooks are expected and Helm is given `--no-hooks` | The snapshots pass and the release is refused: the hook is not proven |
+| A label added by hand to the hook's ServiceAccount | Stopped in `before`: the hook would remove it |
+| The admission provider times out once, on the Deployment, after the hook ran | The upgrade fails; `check` waits for the hook's finished pod and allows the repeat; the repeat passes, with a second run of the hook |
+| The same, on the hook's Job | The upgrade fails at once; `check` allows the repeat; the repeat passes |
+
+That is not yet the isolated environment described above, nor zone B:
+
+- the admission provider and its refusals are a stand-in, and no admission policy was installed;
+- there is no zone A, so the two routes were not checked;
+- the packages were built again from the same 95 files, so their hashes are others, and `ztd-resource` has one more value,
+  which lets it serve without its cloud API;
+- the cluster started from releases that were already clean, not from those that name the removed node.
 
 ## Not covered
 
