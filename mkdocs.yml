@@ -87,6 +87,8 @@ nav:
       - "Admission, secure pod startup (ZT-72): kind, 17 Dec": evidences/admission/kind-2026-12-17/README.md
       - "Admission with the interim key, each namespace under the policy (ZT-72): kind, 17 Dec": evidences/admission/kind-interim-key-2026-12-17/README.md
       - "The release deployed twice (TDR-BDD-03): kind, 17 Dec": evidences/bdd-tdr-003-kind-2026-12-17/README.md
+      - "Zone B's stored Helm data without the removed node: prepared, 16 Dec": evidences/zone-b-clean-values-2026-12-16/README.md
+      - "Zone B's stored Helm data without the removed node: commands": evidences/zone-b-clean-values-2026-12-16/commands.md
       - "The six M3 releases deployed twice, with the migration hook: kind, 17 Dec": evidences/m3-releases-redeploy-kind-2026-12-17/README.md
       - "Zone B admission time limits: plan": evidences/zone-b-admission-timeouts/README.md
       - "Signed-image admission, zone B: plan": evidences/admission-proof-zone-b/README.md

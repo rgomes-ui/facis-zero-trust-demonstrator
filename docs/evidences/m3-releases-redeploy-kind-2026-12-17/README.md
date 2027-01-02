@@ -5,7 +5,7 @@ tree, on a macOS arm64 workstation: a throwaway kind cluster of one node, Kubern
 ([environment.json](environment.json)). Every check passed ([verdict.txt](verdict.txt)).
 
 What Helm stores for six releases of zone B still selects a node that is gone. The corrected charts and values are in the
-record `zone-b-clean-values-2026-12-16` (commit `f841a24756429be4b2e586d616b94649e8592886`, not on this branch). There they
+record [`zone-b-clean-values-2026-12-16`](../zone-b-clean-values-2026-12-16/README.md) (commit `f841a24756429be4b2e586d616b94649e8592886`). There they
 were tried on the zone by dry runs, which create nothing, and the plan for the zone upgrades the token store once without
 its hooks. Not seen until this run: the six installed from those charts and values and then deployed again, with the token
 store's migration hook running each time.
@@ -16,7 +16,6 @@ store's migration hook running each time.
 | Was the data kept? | Yes: the same 24 rows in the seven tables of the store that hold any, with the same content, and not one written again. |
 
 ```bash
-git fetch <the fork> <the branch with the corrected values>
 docs/evidences/m3-releases-redeploy-kind-2026-12-17/redeploy.sh <new output directory>
 ```
 
