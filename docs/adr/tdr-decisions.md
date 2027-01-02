@@ -3,7 +3,10 @@
 The Technical Development Requirements prescribe six architecture decisions for the project. They
 are binding and not reopened here; this page records how each is applied, where to see it, and
 what is not in place yet. The project's own decisions are the numbered records in the
-[overview](index.md). A deviation from one of the six would be its own record, and there is none.
+[overview](index.md). Deviations from the six that are open, none approved yet, are declared in
+[Specification changes](../specifications.md): from ADR 003,
+[Python beside Bash and Go](../specifications.md#python-programs), in programs that run in a cluster
+and in helpers, tests and stand-ins under `scripts/`.
 
 Status as of 23 September 2026 (the M2 BDD submission).
 
@@ -40,9 +43,17 @@ scenarios TDR-BDD-01..04 drive this workflow on a cluster ([BDD acceptance](../b
 > Decision: Node.js + Bash + YAML for UI, backend logic, and automation.
 > Consequence: Stable and consistent execution environment.
 
-**Applied.** Builder Node logic is Node.js (`ui/nodes/`), its UI HTML, JavaScript and JSON Schema;
-automation is Bash under `scripts/`; Helm templates and Kubernetes manifests are YAML. Services
-outside ORCE are Go, as the TDR's programming-language rules require for all other services.
+**Applied, with one declared deviation.** Builder Node logic is Node.js (`ui/nodes/`), its UI HTML,
+JavaScript and JSON Schema; automation is Bash under `scripts/`; Helm templates and Kubernetes
+manifests are YAML. Services outside ORCE are Go, as the TDR's programming-language rules require
+for all other services.
+
+**Deviation, declared and not approved yet:** Python is used beside them, against this decision and
+the TDR's programming-language rules. Programs that run in a cluster are Python (the writer of a
+TRAIN trust list, the job that re-publishes one, the job that publishes the wallet's documents, and
+inline code of shell scripts that run in pods), and so are helpers, tests and stand-ins under
+`scripts/`. They are listed, with what the code shows of the reason, in
+[Specification changes](../specifications.md#python-programs).
 
 ## ADR 004 — Identity integration
 

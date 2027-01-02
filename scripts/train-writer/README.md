@@ -214,7 +214,25 @@ nothing else:
 It logs in with the Kubernetes auth method, role `train-writer`: ServiceAccount `train-writer` of the
 namespace `ztd-train-writer`, a projected token of audience `openbao`, an OpenBao token of 10 minutes with
 the policy [`openbao/train-writer.hcl`](openbao/train-writer.hcl) alone (read on those two paths). No
-Helm release changes for it; an administrator adds it once:
+Helm release changes for it; an administrator adds it once, with the commands below.
+
+**Read this before running `role.sh`.** The Kubernetes auth method has one configuration,
+`auth/kubernetes/config`, shared by every role of `auth/kubernetes/`. `role.sh` writes it whether or
+not the method was enabled before: from then on every login through the method is reviewed with the
+reviewer's token. Where the method is enabled already, it reviews logins with the OpenBao server's
+own account: that is what the `ztd-openbao` chart writes (`kubernetesAuth.enabled`, at a store's
+first install) and what an administrator applies to a store configured earlier
+([Secrets: Kubernetes auth](../../docs/secrets.md#kubernetes-auth)). Run on such a store, `role.sh`
+replaces that configuration, and the logins of every service that uses the method come to depend on
+the reviewer's ServiceAccount and its token Secret staying in place. This is not resolved yet: **do
+not run `role.sh` against a store where `auth/kubernetes/` is already enabled.** No proof runs it on
+one: `openbao/role_test.sh` and `chart_test.sh` use an OpenBao in dev mode that `role.sh` itself
+configures.
+
+`BAO_TOKEN` is an OpenBao token that may write auth methods, policies and roles. A store installed by
+the `ztd-openbao` chart has no root token once its bootstrap has run, which revokes it; generating
+one again is a procedure of its own, with two restarts of the server
+([Secrets: Service tokens](../../docs/secrets.md#service-tokens)).
 
 ```sh
 kubectl apply -f scripts/train-writer/openbao/reviewer.yaml     # the token reviewer, auth-delegator only
@@ -226,8 +244,9 @@ rm reviewer.jwt ca.crt
 ```
 
 `role.sh` enables the Kubernetes auth method if it is not enabled, configures it with the reviewer's
-token (the OpenBao server's own account keeps no `auth-delegator` binding), writes the policy and the
-role, and prints the role. Then the secrets, from files, never on a command line:
+token (the `ztd-openbao` chart binds the server's own account to `auth-delegator` only with
+`kubernetesAuth.enabled`), writes the policy and the role, and prints the role. Then the secrets,
+from files, never on a command line:
 
 ```sh
 bao kv put -mount=secret train/receipt-app app_id=<App ID> private_key=@receipt-app.pem
@@ -248,3 +267,18 @@ new version; a revoked token and a removed role read nothing.
 ```sh
 BAO=/path/to/bao scripts/train-writer/openbao/role_test.sh
 ```
+
+## Installation on a zone
+
+No zone file and no step of `scripts/install-zone/install.sh` installs the writer. It is a release of
+its own (`deployment/helm/train-writer`, whose README lists what the zone file must declare first),
+installed by an operator after the administrator procedure above. The umbrella value
+`trainWriter.namespace` and the lane `train-writer-to-openbao`, which that README asks for, come with
+the umbrella change that adds them: an umbrella chart without them renders neither.
+
+Two records of zone B, read together. Its store's `auth/kubernetes/` was enabled by an administrator
+on 21 November 2026, with the server's own account
+(`docs/evidences/m3-t6-openbao-kubernetes-auth/zone-b-live-step.md`). The object record of 8 December
+2026 (`docs/evidences/ocm-wallet-zone-b-2026-12-08/route-check-objects-before.txt`) lists the writer's
+pod, ServiceAccount and policies in `ztd-train-writer`, and the reviewer's ServiceAccount in
+`ztd-mgmt`. No record in this repository says how the writer's role was added to that store.
