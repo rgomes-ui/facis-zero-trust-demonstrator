@@ -47,8 +47,8 @@
 # Exit status:
 #   0        every check passed
 #   1-124    the number of failed checks (capped at 124); the evidence is written
-#   125      refused or not run (an argument, CI, the context guard, a run directory inside the
-#            repository): nothing written
+#   125      refused or not run (an argument, CI, a missing tool, the context guard, a run directory
+#            inside the repository): nothing written
 #   130/143  interrupted (INT/TERM); on a participant cluster the zone is torn down once the run has
 #            reached the clean slate (section 1), and left as found before it; no evidence
 #
@@ -109,6 +109,21 @@ case $# in
   *) usage >&2; echo "verify-mesh-identity: takes no arguments" >&2; exit 125;;
 esac
 proof_refuse_ci
+# The tools a run needs besides a shell's basic utilities, looked for before the cluster is read: the
+# run uninstalls the zone, and a tool found missing halfway makes checks fail that say nothing about
+# the zone (without istioctl, the checks that read a proxy's leaf certificate and its sync status).
+# A tool counts when PATH holds an executable file of its name. kind and the cilium CLI are not among
+# them: the proof only records their versions.
+for tool in kubectl helm jq curl openssl git timeout base64 istioctl python3; do
+  if ! tool_path=$(type -P "$tool") || [ ! -x "$tool_path" ]; then
+    echo "verify-mesh-identity: missing tool: $tool (no executable file of that name in PATH); the cluster was not read or changed" >&2
+    exit 125
+  fi
+done
+if ! python3 -c 'import yaml; yaml.safe_load' 2>/dev/null; then
+  echo "verify-mesh-identity: missing tool: PyYAML (python3 cannot import it); the cluster was not read or changed" >&2
+  exit 125
+fi
 # A relative zone file or run directory is the caller's, read before the script moves into its own
 # directory.
 [ -n "${ZONE_VALUES:-}" ] && ZONE_VALUES=$(abspath "$ZONE_VALUES")
@@ -1721,12 +1736,14 @@ if [ "$keep_zone" != 1 ]; then
   [ "$(wc -w <<<"$CRDS_KEEP")" -eq 3 ] && ! grep -q '=keep' <<<"$CRDS_KEEP"
   check $? "the three SPIRE CRDs carry no helm.sh/resource-policy keep, so the uninstall of spire-crds removes them through Helm alone (the installer deletes CRDs itself only for istio-base)" "$CRDS_KEEP"
   "$INSTALL" uninstall >"$work/uninstall.log" 2>&1; rc=$?
-  # The first release removed: the first line that reports a removal. The lines before it are the
-  # installer's own (the mesh path) and the releases this proof does not install (a participant
-  # zone's telemetry releases come later in its order: the installer reports them not installed).
-  first=$(grep -m1 -E '^uninstall [a-z0-9-]+: done$' "$work/uninstall.log")
-  [ "$first" = 'uninstall ztd-openbao: done' ] || rc=1
-  check $rc "the installer uninstalls the eight releases in reverse order, ztd-openbao first" "$(grep -c 'done$' "$work/uninstall.log") releases removed; first: ${first:-none}"
+  # The releases removed, in the order the installer reports them (one `uninstall <release>: done`
+  # line each), against the eight of the mesh in the reverse of the order they are installed in. The
+  # other lines are the installer's own (the mesh path, the wait before spire) and the releases of
+  # the zone file that this proof does not install, which the installer reports as not installed.
+  removed=$(sed -n -E 's/^uninstall ([a-z0-9-]+): done$/\1/p' "$work/uninstall.log" | paste -sd' ' -)
+  reversed=""; for r in $MESH_RELEASES; do reversed="$r${reversed:+ $reversed}"; done
+  [ "$removed" = "$reversed" ] || rc=1
+  check $rc "the installer uninstalls the eight releases in reverse order, ztd-openbao first" "removed, in order: ${removed:-none}$([ "$removed" = "$reversed" ] || echo "; expected: $reversed")"
   code "$(cat "$work/uninstall.log")"
   # The umbrella's release namespace holds nothing once the umbrella is uninstalled; it goes last.
   k delete namespace ztd-system --ignore-not-found --wait=true >/dev/null 2>&1
