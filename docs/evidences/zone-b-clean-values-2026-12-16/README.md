@@ -184,8 +184,8 @@ cluster's.
 | The first pass | Six releases upgraded and verified. `--no-hooks` for the token store only; no run of the hook in Helm's record, no pod of it |
 | The second pass | Six releases upgraded and verified, none with `--no-hooks`. The hook ran once, in one pod, exit 0; `migrate status` answered the same before and after |
 | Both, compared from start to end | 105 objects; none added, lost, recreated or changed but the hook's own two |
-| The second pass started without, or from the wrong, first pass: nine ways | Stopped each time, no revision written |
-| `ZTD_FIRST_PASS` forgotten for one step | Stopped before the write |
+| The second pass started without, or from the wrong, first pass: ten ways | Stopped each time, no revision written |
+| `ZTD_FIRST_PASS` forgotten for one step, with the file that says which pass it is and without it | Stopped before the write, and in `end` |
 | Control: the hooks are expected and Helm is given `--no-hooks` | The snapshots pass and the release is refused: the hook is not proven |
 | A label added by hand to the hook's ServiceAccount | Stopped in `before`: the hook would remove it |
 | The admission provider times out once, on the Deployment, after the hook ran | The upgrade fails; `check` waits for the hook's finished pod and allows the repeat; the repeat passes, with a second run of the hook |
