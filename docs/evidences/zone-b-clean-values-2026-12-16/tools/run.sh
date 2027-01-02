@@ -77,8 +77,11 @@ cluster() {
     [ "${ZTD_ISOLATED:-}" = 1 ] || stop "this is not zone B: set ZTD_ISOLATED=1 if that is meant"
     [ -z "$first" ] || stop "this is not zone B: ZTD_FIRST_PASS is refused"
   fi
-  if [ -e "$work/normal-hooks" ]; then
+  if [ -s "$work/normal-hooks" ]; then
     [ "$normal_hooks" = "$(cat "$work/normal-hooks")" ] || stop "'before' passed for the other pass: ZTD_FIRST_PASS was set or unset since"
+  elif [ -e "$work/stored" ] || [ -e "$work/before-passed" ]; then
+    # Never guess: a second pass without its file and without the variable would go on as a first, with no hook to prove
+    stop "'before' ran here and its file normal-hooks, which says for which pass, is gone or empty: the run ends here"
   fi
 }
 
@@ -235,8 +238,11 @@ first_pass() {
   first=$(cd "$first" && pwd -P) || stop "cannot read ZTD_FIRST_PASS"
   [ "$first" != "$work" ] || stop "ZTD_FIRST_PASS is this ZTD_WORK: take a new directory"
   [ "$(cat "$first/cluster" 2> /dev/null)" = "$id" ] || stop "the first pass did not run on this cluster"
-  # The file is not there when the first pass ran with a version of this script from before the second existed
-  [ ! -e "$first/normal-hooks" ] || [ "$(cat "$first/normal-hooks")" = no ] || stop "ZTD_FIRST_PASS is itself a second pass"
+  case $(cat "$first/normal-hooks" 2> /dev/null || true) in
+    no) ;;
+    yes) stop "ZTD_FIRST_PASS is itself a second pass" ;;
+    *) stop "ZTD_FIRST_PASS does not say which pass it was: its file normal-hooks is gone or empty" ;;
+  esac
   [ -e "$first/watch/stop" ] || stop "the first pass did not end"
   from=
   for r in $releases; do from="$from $(cat "$first/done-$r")" || stop "the first pass did not verify $r"; done
@@ -437,7 +443,9 @@ end() {
   [ "$normal_hooks" = no ] || hook_ran "$(cat "$work/done-ztd-token-store")"
   watched
   touch "$work/watch/stop"
-  echo "PASS end: the clean revisions above are the rollback targets"
+  how="with --no-hooks"
+  [ "$normal_hooks" = no ] || how="with the normal hooks, and its migration hook is proven"
+  echo "PASS end: the token store was upgraded $how; the clean revisions above are the rollback targets"
 }
 
 # The question to ask before a new run: a lost watch says so here, whatever else happened.

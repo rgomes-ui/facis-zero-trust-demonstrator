@@ -210,15 +210,17 @@ on this page holds for it too, with these differences.
 export ZTD_FIRST_PASS=<the ZTD_WORK of the first pass>
 ```
 
-Without that variable, zone B always gets `--no-hooks`. It is fixed by `before`: a later step in which it was set or unset
-stops before it writes.
+Without that variable, zone B always gets `--no-hooks`. It is fixed by `before`, which writes to `normal-hooks`, in
+`ZTD_WORK`, which pass this is: a later step in which the variable was set or unset, or that finds the file gone or empty, stops
+before it writes.
 
 **What it starts from.** Not revisions 9, 6, 6, 4, 12 and 6, but the six that the first pass verified. `before` reads them
 from that directory and stops unless it is a first pass that ended on this same cluster, with the same package hashes and
 values files, and no release has moved since. So:
 
 - the checkout holds the first pass's commit too: what it deployed is read from there;
-- keep the first pass's `ZTD_WORK` whole until the second has ended;
+- keep the first pass's `ZTD_WORK` whole until the second has ended. Without its file `normal-hooks` it is not accepted, so
+  the first pass has to run with a version of `run.sh` that writes it: one that knows `ZTD_FIRST_PASS`;
 - nobody upgrades or rolls back any of the six between the two passes. The channel cutover upgrades `ztd-edge`: it comes
   after the second pass. If it came first, `before` stops, and going on needs a new approval;
 - nothing was added by hand to the ServiceAccount and the NetworkPolicy `ztd-token-store-schema`, not even a label: the
@@ -235,6 +237,9 @@ a hook ran, so this is asked for:
 - Helm's own record of the new revision says that the hook ran to success;
 - the watch saw, since right before the upgrade, exactly one pod of that Job. It had the image that serves and left with 0;
 - `migrate status` gives the same answer, byte for byte, as before the upgrade.
+
+The last line of `end` says which pass it was: `PASS end: the token store was upgraded with the normal hooks, and its
+migration hook is proven`. When it says `with --no-hooks`, this was not the second pass, whatever else passed.
 
 **Admission.** The hook's Job and its pod are really created, so each has to pass the signature check, in the time the provider
 has for it. The rehearsals do not create them. The time limit of the admission provider is therefore settled before this pass.
@@ -268,6 +273,7 @@ has for it. The rehearsals do not create them. The time limit of the admission p
 | Second pass: after `check`, `missing after` or `new object` names `ztd-token-store-migrate` or `ztd-token-store-schema` | The hook failed or timed out, or its finished pod was still there after the minute that `check` waits. When the only such line is a pod and no Job is left, run `check` again. Otherwise stop; the run ends here. The store itself was not touched: Helm runs the hook before it updates anything else. Read the Job's log and events. What the hook left behind is replaced by the next run of the hooks; removing it by hand is another write, with its own approval |
 | Second pass: `the migration hook is not proven`, or `the hook changed the schema` | Stop; the run ends here. The zone was compared first and matches the first snapshot, but this revision is not what the second pass must show. `ztd-token-store` is not accepted and `ztd-edge` is not upgraded; going on needs a new approval |
 | `'before' passed for the other pass` | This step wrote nothing. Set or unset `ZTD_FIRST_PASS` as it was for `before`, in this terminal, and run the same step again |
+| `its file normal-hooks, which says for which pass, is gone or empty` | This step wrote nothing. Stop; the run ends here. Do not write the file by hand: `$ZTD_WORK` is not whole any more, and going on needs a new approval |
 | The release stays `pending-upgrade` | Stop. Removing the pending record is another write, with its own approval |
 
 ## The channel cutover that follows

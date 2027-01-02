@@ -150,13 +150,14 @@ judge "$([ "$(last_run | cut -d' ' -f2)" = none ] && [ "$(hook_pods first)" = 0 
 
 say "== second pass: what is refused before anything is written"
 after=$(for r in $releases; do cat "$out/first/done-$r"; done | xargs)
-for c in running other-cluster unverified other-values other-revision second; do cp -R "$out/first" "$out/as-$c"; done
+for c in running other-cluster unverified other-values other-revision second unknown; do cp -R "$out/first" "$out/as-$c"; done
 rm "$out/as-running/watch/stop" "$out/as-unverified/done-ztd-edge"
 echo 0000 > "$out/as-other-cluster/cluster"
 echo 99 > "$out/as-other-revision/done-ztd-guard"
 # The commit before this cluster's packages and values: the clone holds it, and it deployed something else
 echo "$(git -C "$out/production" rev-parse HEAD~2) 0" > "$out/as-other-values/before-passed"
 echo yes > "$out/as-second/normal-hooks"
+rm "$out/as-unknown/normal-hooks"
 try() { # NAME TEXT TREE FIRST-PASS: `before` of a run of its own
   ( if [ -n "$4" ]; then export ZTD_FIRST_PASS=$4; fi
     [ "$3" = production ] || export ZTD_ISOLATED=1
@@ -174,32 +175,46 @@ try unverified "the first pass did not verify ztd-edge" production "$out/as-unve
 try other-values "the first pass deployed other packages or values" production "$out/as-other-values"
 try other-revision "approved for $(echo "$after" | awk '{$4 = 99; print}')" production "$out/as-other-revision"
 try second "ZTD_FIRST_PASS is itself a second pass" production "$out/as-second"
+try unknown "ZTD_FIRST_PASS does not say which pass it was" production "$out/as-unknown"
 try isolated "this is not zone B: ZTD_FIRST_PASS is refused" isolated "$out/first"
 for p in $tries; do wait "$p" || true; done
-for c in none itself running other-cluster unverified other-values other-revision second isolated; do
+for c in none itself running other-cluster unverified other-values other-revision second unknown isolated; do
   judge "$(cat "$out/no-$c.answer")" "refused, first pass '$c': $(grep -h '^STOP' "$out/no-$c.out" | tail -1)" "$(cat "$out/no-$c.answer")"
 done
-judge "$([ "$(for r in $releases; do h status "$r" -o json | jq -r .version; done | xargs)" = "$after" ] && echo yes)" "the nine refusals wrote no revision" "revisions moved"
+judge "$([ "$(for r in $releases; do h status "$r" -o json | jq -r .version; done | xargs)" = "$after" ] && echo yes)" "the ten refusals wrote no revision" "revisions moved"
 
 say "== second pass: from revisions $after, with ZTD_FIRST_PASS"
 began=$SECONDS
 export ZTD_FIRST_PASS=$out/first
 watching production second
+nothing_says() { # STEP...: of the second pass, without the variable and without the file
+  unset ZTD_FIRST_PASS
+  mv "$out/second/normal-hooks" "$out/normal-hooks.away"
+  refused "which says for which pass, is gone" production second "$@"
+  mv "$out/normal-hooks.away" "$out/second/normal-hooks"
+}
 second() {
   run production second before || return 1
   for r in $releases; do
     if [ "$r" = ztd-token-store ]; then
       unset ZTD_FIRST_PASS
       answer=$(refused "'before' passed for the other pass" production second upgrade "$r")
-      export ZTD_FIRST_PASS=$out/first
       judge "$answer" "refused, ZTD_FIRST_PASS forgotten for the token store: it would have run with --no-hooks" "$answer"
+      export ZTD_FIRST_PASS=$out/first
+      answer=$(nothing_says upgrade "$r")
+      judge "$answer" "refused, the same with the file normal-hooks gone too: nothing says any more that this is the second pass" "$answer"
     fi
     run production second upgrade "$r" || return 1
   done
+  answer=$(nothing_says end)
+  judge "$answer" "refused, 'end' in the same state" "$answer"
   run production second end
 }
+last_line() { grep -F 'PASS end: the token store was upgraded ' "$out/$1/run.log" | tail -1; }
 if second; then pass "second pass: six releases upgraded and verified, $((SECONDS - began)) s"; else fail "second pass: $(tail -3 "$out/second.out" | paste -sd' ' -)"; exit 1; fi
 unset ZTD_FIRST_PASS
+judge "$([[ $(last_line first) == *"upgraded with --no-hooks;"* && $(last_line second) == *"with the normal hooks, and its migration hook is proven;"* ]] && echo yes)" \
+  "'end' says which pass it was, in both" "$(last_line first) / $(last_line second)"
 judge "$([ "$(grep -c 'UPGRADE ztd-' "$out/second/run.log")" = 6 ] && ! grep -q 'UPGRADE .*--no-hooks' "$out/second/run.log" && echo yes)" "second pass: six upgrades, none with --no-hooks" "$(grep UPGRADE "$out/second/run.log")"
 judge "$([ "$(last_run)" = "$(cat "$out/second/done-ztd-token-store") Succeeded" ] && [ "$(hook_pods second)" = 1 ] && [ "$(other_pods second)" = 0 ] && new_uids "$schema" && echo yes)" \
   "second pass: $(grep -m1 '^migration hook: ' "$out/second/run.log"); no other pod was born or gone; the two schema objects are new" "$(last_run), $(hook_pods second) pods, $(other_pods second) others"

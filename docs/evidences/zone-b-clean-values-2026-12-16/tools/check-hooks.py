@@ -2,7 +2,7 @@
 # check-hooks.py <recorded hooks> <live List>: every recorded field of the ServiceAccount and the
 # NetworkPolicy has the same value live.
 # check-hooks.py <recorded hooks> <live List> --recreated: also, nothing live that is not recorded. The normal hooks
-# make the two objects again from the record, so a label, an annotation or a field added by hand would be lost.
+# make the two objects again from the record, so what was added by hand would be lost: a label, an annotation, an owner, a finalizer or another field.
 import json
 import sys
 
@@ -31,8 +31,9 @@ if found != KNOWN:
     sys.exit("unexpected hooks: %s" % found)
 
 
-def content(o):  # what snapshot.sh compares
-    return dict({k: v for k, v in o.items() if k not in ("metadata", "status")}, **{k: o["metadata"].get(k) or {} for k in ("labels", "annotations")})
+def content(o):  # what snapshot.sh compares, and the two other fields of the metadata that someone can set
+    kept = {k: o["metadata"].get(k) or None for k in ("labels", "annotations", "ownerReferences", "finalizers")}
+    return dict({k: v for k, v in o.items() if k not in ("metadata", "status")}, **kept)
 
 
 if len(sys.argv) == 2:

@@ -15,3 +15,25 @@ the release has no such hook                                     refused: Helm r
 a repeat: it ran in the failed upgrade too                       PASS
 a repeat: it ran only in the failed upgrade                      refused: the watch saw 0 pods of it, not 1
 RESULT: PASS, 15 cases
+
+$ python3 tools/test-second-pass.py
+before, no ZTD_FIRST_PASS: a first pass          normal hooks: no
+before, with the first pass                      second pass, from 10 11 12 13 14 15
+a step of the first pass                         normal hooks: no
+a step of the second pass                        normal hooks: yes
+the first pass, ZTD_FIRST_PASS set since         refused: 'before' passed for the other pass: ZTD_FIRST_PASS was set or unset since
+the second pass, ZTD_FIRST_PASS unset since      refused: 'before' passed for the other pass: ZTD_FIRST_PASS was set or unset since
+the file is gone, and ZTD_FIRST_PASS is unset    refused: 'before' ran here and its file normal-hooks, which says for which pass, is gone or empty: the run ends here
+the file is gone, and ZTD_FIRST_PASS is set      refused: 'before' ran here and its file normal-hooks, which says for which pass, is gone or empty: the run ends here
+the file is gone, and so is before-passed        refused: 'before' ran here and its file normal-hooks, which says for which pass, is gone or empty: the run ends here
+the file is gone, and so is the directory stored refused: 'before' ran here and its file normal-hooks, which says for which pass, is gone or empty: the run ends here
+the file is empty                                refused: 'before' ran here and its file normal-hooks, which says for which pass, is gone or empty: the run ends here
+the first pass is a second                       refused: ZTD_FIRST_PASS is itself a second pass
+the first pass has no such file                  refused: ZTD_FIRST_PASS does not say which pass it was: its file normal-hooks is gone or empty
+the first pass did not end                       refused: the first pass did not end
+nothing but what the server sets                 schema ServiceAccount and NetworkPolicy: as recorded
+no finalizers, said with an empty list           schema ServiceAccount and NetworkPolicy: as recorded
+a label added by hand                            refused: live holds more than the recorded hook, and the hook would remove it: ['ServiceAccount /labels']
+an owner added                                   refused: live holds more than the recorded hook, and the hook would remove it: ['ServiceAccount /ownerReferences']
+a finalizer added                                refused: live holds more than the recorded hook, and the hook would remove it: ['ServiceAccount /finalizers']
+RESULT: PASS, 19 cases

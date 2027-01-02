@@ -167,7 +167,9 @@ gets `--no-hooks`. See [The second pass](commands.md#the-second-pass).
 Two equal snapshots do not show that a hook ran: a run in which it did not looks the same. So `run.sh` accepts this pass's
 token store only with [`hook-ran.py`](tools/hook-ran.py): Helm's record of the hook in the new revision, and one pod of its
 Job that the watch saw leave with 0, with the image that serves. What it refuses is tested without a cluster by
-[`test-hook-ran.py`](tools/test-hook-ran.py) ([`hook-tests.txt`](records/hook-tests.txt)).
+[`test-hook-ran.py`](tools/test-hook-ran.py) ([`hook-tests.txt`](records/hook-tests.txt)), as is
+the choice of the pass by [`test-second-pass.py`](tools/test-second-pass.py): when nothing says which pass a run is, or that
+the first one was a first, it stops.
 
 ### Both passes on kind
 
