@@ -3,10 +3,11 @@
 The Technical Development Requirements prescribe six architecture decisions for the project. They
 are binding and not reopened here; this page records how each is applied, where to see it, and
 what is not in place yet. The project's own decisions are the numbered records in the
-[overview](index.md). Deviations from the six that are open, none approved yet, are declared in
+[overview](index.md). Deviations from the six that are open are declared in
 [Specification changes](../specifications.md): from ADR 003,
 [Python beside Bash and Go](../specifications.md#python-programs), in programs that run in a cluster
-and in helpers, tests and stand-ins under `scripts/`.
+and in helpers, tests and stand-ins under `scripts/`. State of the deviation from ADR 003: approved
+by the Project Leader on 2027-01-02; the FACIS written agreement is sought and not yet recorded.
 
 Status as of 23 September 2026 (the M2 BDD submission).
 
@@ -48,12 +49,13 @@ JavaScript and JSON Schema; automation is Bash under `scripts/`; Helm templates 
 manifests are YAML. Services outside ORCE are Go, as the TDR's programming-language rules require
 for all other services.
 
-**Deviation, declared and not approved yet:** Python is used beside them, against this decision and
+**Declared deviation:** Python is used beside them, against this decision and
 the TDR's programming-language rules. Programs that run in a cluster are Python (the writer of a
 TRAIN trust list, the job that re-publishes one, the job that publishes the wallet's documents, and
 inline code of shell scripts that run in pods), and so are helpers, tests and stand-ins under
 `scripts/`. They are listed, with what the code shows of the reason, in
-[Specification changes](../specifications.md#python-programs).
+[Specification changes](../specifications.md#python-programs). State of the deviation: approved by
+the Project Leader on 2027-01-02; the FACIS written agreement is sought and not yet recorded.
 
 ## ADR 004 — Identity integration
 

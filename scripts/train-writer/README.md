@@ -219,15 +219,18 @@ Helm release changes for it; an administrator adds it once, with the commands be
 **Read this before running `role.sh`.** The Kubernetes auth method has one configuration,
 `auth/kubernetes/config`, shared by every role of `auth/kubernetes/`. `role.sh` writes it whether or
 not the method was enabled before: from then on every login through the method is reviewed with the
-reviewer's token. Where the method is enabled already, it reviews logins with the OpenBao server's
-own account: that is what the `ztd-openbao` chart writes (`kubernetesAuth.enabled`, at a store's
-first install) and what an administrator applies to a store configured earlier
-([Secrets: Kubernetes auth](../../docs/secrets.md#kubernetes-auth)). Run on such a store, `role.sh`
-replaces that configuration, and the logins of every service that uses the method come to depend on
-the reviewer's ServiceAccount and its token Secret staying in place. This is not resolved yet: **do
-not run `role.sh` against a store where `auth/kubernetes/` is already enabled.** No proof runs it on
-one: `openbao/role_test.sh` and `chart_test.sh` use an OpenBao in dev mode that `role.sh` itself
-configures.
+reviewer's token. A store whose method was configured by the `ztd-openbao` chart
+(`kubernetesAuth.enabled`, at a store's first install) or by the administrator procedure for a store
+configured earlier ([Secrets: Kubernetes auth](../../docs/secrets.md#kubernetes-auth)) reviews
+logins with the OpenBao server's own account, as long as nothing has changed that configuration
+since. Run on such a store, `role.sh` replaces that configuration, and the logins of every service
+that uses the method come to depend on the reviewer's ServiceAccount, its token Secret and its
+binding to `system:auth-delegator` staying in place. By a record kept outside this repository, zone
+B's store is one where it ran ([Installation on a zone](#installation-on-a-zone)). This is not
+resolved yet: **do not run `role.sh` against a store where `auth/kubernetes/` is already enabled.**
+`openbao/role_test.sh` runs `role.sh` twice, the second time over the method its first run enabled,
+and `chart_test.sh` runs it once; both use an OpenBao in dev mode that `role.sh` itself configures.
+No test covers the move from the server's own account to the reviewer.
 
 `BAO_TOKEN` is an OpenBao token that may write auth methods, policies and roles. A store installed by
 the `ztd-openbao` chart has no root token once its bootstrap has run, which revokes it; generating
@@ -276,9 +279,15 @@ installed by an operator after the administrator procedure above. The umbrella v
 `trainWriter.namespace` and the lane `train-writer-to-openbao`, which that README asks for, come with
 the umbrella change that adds them: an umbrella chart without them renders neither.
 
-Two records of zone B, read together. Its store's `auth/kubernetes/` was enabled by an administrator
-on 21 November 2026, with the server's own account
+Zone B, from two records of this repository and the record of one operation. Its store's
+`auth/kubernetes/` was enabled by an administrator on 21 November 2026, with the server's own account
 (`docs/evidences/m3-t6-openbao-kubernetes-auth/zone-b-live-step.md`). The object record of 8 December
 2026 (`docs/evidences/ocm-wallet-zone-b-2026-12-08/route-check-objects-before.txt`) lists the writer's
 pod, ServiceAccount and policies in `ztd-train-writer`, and the reviewer's ServiceAccount in
-`ztd-mgmt`. No record in this repository says how the writer's role was added to that store.
+`ztd-mgmt`. Between the two, from the record of the operation, which is not part of this repository:
+an administrator ran `role.sh` against that store on 2 December 2026 at 23:42 UTC, with
+`auth/kubernetes/` already enabled. By the same record, the logins of the connector and of the token
+store passed before and after it; the writer's login passed with its own policy alone, and the
+connector's account was refused on the writer's role. Unless the method has been configured again
+since, the logins of those services depend on the reviewer: its ServiceAccount, its token Secret and
+its binding to `system:auth-delegator` have to stay in place on that zone.
