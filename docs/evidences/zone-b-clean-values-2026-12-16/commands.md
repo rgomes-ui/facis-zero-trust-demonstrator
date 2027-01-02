@@ -18,6 +18,8 @@ Postponed until after the demonstration of 18 December. Start only when every on
 - the approval names this commit and one supervised pass, and nobody else works on `ztd-m3-b`. The proof of the
   image admission rules, which creates pods, runs outside this window;
 - the admission provider is 2/2 with two ready endpoints, A -> B works and the guard answers `200`;
+- since revisions 9, 6, 6, 4, 12 and 6 none of the six was upgraded or rolled back outside `run.sh`, and nobody will until
+  the second pass has ended: see [What waits for the second pass](#what-waits-for-the-second-pass);
 - two free hours are left in the window. If it is lost, postpone. The same when the provider keeps timing out on real
   admissions, which is why the deploy was postponed;
 - the watch of the pods runs, and a new `before` of this commit, in a new and private `ZTD_WORK`, has just passed. That
@@ -221,8 +223,8 @@ values files, and no release has moved since. So:
 - the checkout holds the first pass's commit too: what it deployed is read from there;
 - keep the first pass's `ZTD_WORK` whole until the second has ended. Without its file `normal-hooks` it is not accepted, so
   the first pass has to run with a version of `run.sh` that writes it: one that knows `ZTD_FIRST_PASS`;
-- nobody upgrades or rolls back any of the six between the two passes. The channel cutover upgrades `ztd-edge`: it comes
-  after the second pass. If it came first, `before` stops, and going on needs a new approval;
+- nobody upgrades or rolls back any of the six between the two passes. If someone did, `before` stops, and going on needs a
+  new approval;
 - nothing was added by hand to the ServiceAccount and the NetworkPolicy `ztd-token-store-schema`, not even a label: the
   hook makes both again from the chart and would remove it. `before` compares them whole and stops. This can be looked at
   any day before, reading only.
@@ -249,6 +251,19 @@ has for it. The rehearsals do not create them. The time limit of the admission p
   upgrade fails with a timeout, the Job stays and there is no `repeat`.
 - The hook ran and a later object is refused: a `repeat` runs the hook a second time. That is expected, and both pods must
   have left with 0.
+
+### What waits for the second pass
+
+From now until the second pass has ended, nobody upgrades or rolls back any of the six releases outside `run.sh`. The one
+exception is the rollback in [When something fails](#when-something-fails), which needs its own approval and ends the run.
+These steps upgrade one of the six, so they come after the second pass:
+
+- S6 of [the zones' plan](../../environments/osc.md#b-a-on-the-zones), the A -> B cutover: it makes the Service of `ztd-edge` a `ClusterIP`
+  and releases its address. `check-routes.sh` calls the guard at that address, so after S6 neither pass can run. S8, which
+  upgrades `ztd-edge` again, comes later still;
+- the swap of `ztd-edge`'s certificate. It upgrades `ztd-edge`, and `check-routes.sh` checks that certificate against
+  `ZTD_ENTRY_CA`;
+- step 9 of `deployment/helm/values/token-path/zone-b/README.md`, which upgrades `ztd-token-store`.
 
 ## When something fails
 
@@ -278,6 +293,8 @@ has for it. The rehearsals do not create them. The time limit of the admission p
 
 ## The channel cutover that follows
 
+It follows the second pass ([What waits for the second pass](#what-waits-for-the-second-pass)).
+
 Its command for `ztd-edge` was written with `--reset-then-reuse-values`. On today's stored values that
 puts the removed node back (rendered with the chart on `main`: one pin; with the clean values: none, and
 no other difference). Replace it with the clean values that `end` wrote, after checking their hash, and keep the
@@ -290,6 +307,10 @@ helm --kube-context zerotrust-b -n ztd-m3-b upgrade ztd-edge deployment/helm/con
 ```
 
 Its rollback target is the clean `ztd-edge` revision that `end` listed, never revision 6 or earlier.
+
+If the certificate of `ztd-edge` is swapped before this command, as the zones' plan has it, two things change. The clean
+values still name the old Secret, `ztd-edge-tls`, so the `--set` options give `ingress.tlsSecret` again, with the new one.
+And the rollback target is the revision of the swap, because the one that `end` listed brings the old certificate back.
 
 ## Check a package against its source
 
