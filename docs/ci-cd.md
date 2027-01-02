@@ -21,7 +21,7 @@ and is declared as such in [Specification changes](specifications.md#readings-an
 | `.github/workflows/workflow-hygiene.yml` | every pull request, manual | Fails the pull request when an action is not pinned to a commit or a token scope is too wide |
 | `.github/workflows/ci.yml` | every pull request, push to `main`, published release, manual | Go lint and tests, image build with the Linux assertion and a Trivy scan, the TRAIN publication step's cases against a TSPA stand-in (`scripts/train-publish/publish_test.sh`), the trust-list reconciliation's cases against the same stand-in (`scripts/train-trust-list/reconcile_test.sh`), the TRAIN resolution's cases against both stand-ins (`scripts/train-resolve/resolve_test.sh`), chart lint and dry-run render, the release set check, the admission catalogue and the admission reconciler each on a kind cluster (see [Admission reconciler](#admission-reconciler)), the policy package against a local registry (see [Policy package](#policy-package)), the pipeline's own refusals made to happen (see [Pipeline gates](#pipeline-gates)); on a release published by hand, the chart gate once more and the chart packaging and publication (see [Chart release](#chart-release)) |
 | `.github/workflows/policy-publish.yml` | push to `main` touching the admission catalogue, manual | Packages the admission policy catalogue as one OCI artefact, pushes it to the policy registry, signs it by digest with the selected key and verifies the signature (see [Policy package](#policy-package)) |
-| `.github/workflows/release.yml` | manual, push to a `candidate/**` branch, push of a tag `v*` | Release candidate: the chart gate (see [Chart gate](#chart-gate)), then builds, pushes, signs and attests every image by digest and verifies each one (see [Image signing](#image-signing)), and, with a metadata key source set, signs each zone's attestation reference metadata before any image is built (see [Key source](#key-source)); beside it the secrets baseline (see [Secrets](secrets.md#the-baseline-proof-tdr-bdd-08)). On a tag, the release: the charts packaged at the tag's version, the repository SBOM signed, the BDD suite run, and the GitHub release created with every artefact and the notes that list each one with its digest (see [Release](#release)) |
+| `.github/workflows/release.yml` | manual, push to a `candidate/**` branch, push of a tag `v*` | Release candidate: the chart gate (see [Chart gate](#chart-gate)), then builds, pushes, signs and attests every image by digest and verifies each one (see [Image signing](#image-signing)), and signs each zone's attestation reference metadata before any image is built (see [Key source](#key-source)); started by hand with a gateway digest, it releases that image instead of building the gateway (see [Releasing the measured gateway](#releasing-the-measured-gateway)); beside it the secrets baseline (see [Secrets](secrets.md#the-baseline-proof-tdr-bdd-08)). On a tag, the release: the charts packaged at the tag's version, the repository SBOM signed, the BDD suite run, and the GitHub release created with every artefact and the notes that list each one with its digest (see [Release](#release)) |
 | `.github/workflows/deploy-ionos.yml` | a successful run of `release.yml` for a tag `v*`, manual with a release tag | Verifies the release manifest and the ORCE image signature against the committed key, deploys the ORCE chart from the release to the IONOS cluster with `helm upgrade --install --rollback-on-failure` and the namespaced deployer of the environment `ionos` (deployment branch `main` only, no required reviewers), then checks the rollout, the running digest and HTTPS on the host; off until `IONOS_DEPLOY_ENABLED` is `true` (see [IONOS](environments/ionos.md#deploying-from-the-pipeline)) |
 | `.github/workflows/signing-environment-audit.yml` | manual only | Proves that the `release` environment refuses a run from a ref outside its allowlist and records the verdict (see [Signing environment audit](#signing-environment-audit)) |
 | `.github/workflows/measurement-determinism.yml` | pull request and push to `main` touching the check, manual | Measures one fixture on a hosted runner, in a container, and on a deliberately divergent checkout, and requires the normalised measurement to be the same on all three |
@@ -50,7 +50,7 @@ and nobody hand-rolls their own:
 | `Pipeline gates` | `scripts/verify-pipeline-gates/verify.sh`: makes the scan gate and the deploy pipeline's image signature check refuse what they must, and checks that both workflows call them — see [Pipeline gates](#pipeline-gates) | yes |
 | `Zone dependency checks` | `scripts/verify-zone-dependencies/check_test.sh`: the dependency checks of a complete zone against a stand-in `kubectl` and `helm` and manifests signed with a key made for the run; the checks themselves are run by hand against the zones. `Release charts` waits for it | yes |
 | `Chart lint and render` | `scripts/ci/check-charts.sh`: `helm lint` and a `helm template` render of every chart under `deployment/helm/` and `features/fixtures/charts/`, dependencies built from `Chart.lock` and their archives checked against the sha256 committed in the chart's `dependencies.sha256`, and a dependency taken from this repository (`file://`, the umbrella's `admission` and `admission-pool`) against the chart directory it was packaged from, file by file (`scripts/ci/verify-chart-dependencies.sh`); then `scripts/ci/check-charts_test.sh`, the cases that hold the script to refusing a package when a chart fails. Two checks then read the policies the umbrella, `zone-policy` and `ztd-openbao` render with every shipped zone file and the CI zone file (render path `scripts/ci/render-zones.sh`), each with its test: `scripts/ci/check-policy-addresses.sh`, no IP address in a policy (ZT-25), and `scripts/ci/check-policy-l7-owner.sh`, no Cilium policy with a port field that sends traffic to Cilium's L7 proxy (an `http`, `kafka`, `l7` or `l7proto` rule, `listener`, `serverNames`, `terminatingTLS`, `originatingTLS`), no Cilium Envoy configuration, and every rendered allow-matrix policy carrying its single L7 owner `ztd.facis.io/l7-owner` (SRS 2.3.3, Table 4; ADR-0009) | yes |
-| `Release set` | `scripts/supplychain/release-set_test.sh`: the cases that hold the release's set check to refusing a set with a piece missing or at another version, and to listing every artefact with its digest — see [Release](#release) | yes |
+| `Release set` | `scripts/supplychain/release-set_test.sh`: the cases that hold the release's set check to refusing a set with a piece missing or at another version, and to listing every artefact with its digest; `given-gateway_test.sh`, the same for a gateway image given by its digest, against a local registry — see [Release](#release) | yes |
 | `Release charts` | On a release published by hand only, once every other gate job of the workflow has passed: runs the chart gate with its server dry-run on a disposable cluster, packages the charts under `deployment/helm/` at the release version, attaches them to the release with their checksums and, when a registry is configured, pushes them as OCI chart artefacts — see [Chart release](#chart-release). A release the release workflow creates carries its charts already | yes — a release whose gates fail ships no chart |
 | `TRAIN zone manager image` | `scripts/train-zone-manager/image_test.sh`, through the `@image` regression feature: the zone manager image is built from its pinned upstream commit with its patches and driven in Docker through first start, restart and re-sign, each case with its negative half (see `deployment/docker/train-zone-manager/`) | yes |
 | `TRAIN zone manager chart (kind)` | `scripts/train-zone-manager/chart_test.sh`, through the `@chart` regression feature: the chart is installed on a throwaway kind cluster laid out like a zone and driven through install, reinstall on kept volumes, restore from backup, re-sign, ports and planes, each case with its negative half (see `deployment/helm/train-zone-manager/`) | yes |
@@ -178,7 +178,8 @@ every child reads Git again with the checkout's catalogue.
 
 The candidate job of `release.yml` builds every image under `deployment/docker/` for `linux/amd64`,
 labels it `eu.facis.ztd.signing-key=<source>` (`interim` by default) and pushes it to
-`ghcr.io/<owner>/<repository>/<name>`.
+`ghcr.io/<owner>/<repository>/<name>`. A run that was given its gateway image builds every other one
+([Releasing the measured gateway](#releasing-the-measured-gateway)).
 Then, for each image digest:
 
 1. `scripts/supplychain/sbom.sh` — the Syft SBOM of the image, scanned by digest, enriched by Grype with
@@ -370,8 +371,8 @@ The release job, in order:
 4. `scripts/supplychain/release-set.sh` — the set, checked: every image reference is a digest and has
    the SBOM attested to it, bound to that digest as admission binds it; every chart package is at the
    version and in `SHA256SUMS`; the repository SBOM has its signature; the mock attestation and the
-   cucumber-JSON are there, with the sheet merged from them; each zone's attestation material, when
-   the images job signed it ([the signing step](attestation-provisioning.md#the-signing-step)), is
+   cucumber-JSON are there, with the sheet merged from them; each zone's attestation material, which
+   the images job signed ([the signing step](attestation-provisioning.md#the-signing-step)), is
    whole and packed as `attestation-<zone>.tar.gz`. A piece missing or at another version
    refuses the set, and no release is created. The script writes `release-manifest.json` — every
    asset with its SHA-256, and the images and charts with what each digest belongs to — and
@@ -393,8 +394,8 @@ The release job, in order:
 The release carries: the chart packages and their `SHA256SUMS`; `sbom.json` and `sbom.json.sig`;
 one `<image>.cdx.json` per image and `mock-attestation.json`; `did.json` when `SIGNING_DID_WEB` is
 set ([Trust anchor](#trust-anchor-didweb)); the cucumber-JSON of every run as
-`bdd-*.json`, with `bdd-traceability.md` and `.csv`; one `attestation-<zone>.tar.gz` per zone when a
-metadata key source is set ([Key source](#key-source)); `release-manifest.json` and its `.sig`. The
+`bdd-*.json`, with `bdd-traceability.md` and `.csv`; one `attestation-<zone>.tar.gz` per
+zone ([Key source](#key-source)); `release-manifest.json` and its `.sig`. The
 images themselves are in the registry, listed in the notes and the manifest by digest.
 `scripts/supplychain/release-set_test.sh` holds the script to the refusals above, against sets it
 writes itself; the `Release set` job of `ci.yml` runs it on every pull request.
@@ -426,13 +427,71 @@ images job, before an image is pushed.
 A release published by hand on GitHub is not the set: `ci.yml` attaches its charts and `sbom.yml`
 its SBOM, but no image is built for it and no notes list it.
 
+### Releasing the measured gateway
+
+Every build writes the commit into the image, so a gateway that is built again has another digest than
+the one that was measured. Its measurement record, in Git and in TRAIN, names the image by digest, and a
+zone's install refuses a gateway whose image is not its record's
+([TRAIN publication step](train-publish.md#the-gate-in-the-lifecycle-step)). A release that builds its own
+gateway therefore carries an image no zone installs, beside metadata that describes the recorded one.
+
+So `release.yml`, started by hand, takes the input `gateway_digest`: the digest of the gateway image that
+is already built, signed and measured. Before any image is built, `scripts/supplychain/given-gateway.sh`
+refuses the run unless
+
+- the input is a digest, `sha256:` and 64 lower-case hex digits;
+- the measurement record of every zone in `deployment/attestation/` names the release's own `atls-gateway`,
+  registry and repository included, at that digest;
+- the registry holds it there, and the admission provider's own code
+  (`cmd/imageverify`) accepts it there: signed for that repository with the selected key, with its SBOM
+  and the mock attestation, one linux/amd64 image. This comes before the job signs any image, because the
+  job signs every image of its list, and its signature would hide that the image had none;
+- `check-measurement.sh` passes: the record, the zone's pin and the zone file agree, and the rootfs digest
+  the metadata carries is the one measured from the image
+  ([The rootfs digest and the pinned image](attestation-provisioning.md#the-rootfs-digest-and-the-pinned-image)).
+
+The image then gets the release's tag without being built, and its digest goes into the image list, from
+which the SBOM, the signatures, the manifest and the notes are made. `release-set.sh` refuses a set that
+holds another gateway, and the notes say that this commit did not build it. The image is signed and
+attested again, as the others are, which leaves its digest as it is.
+
+The signature binds the image to its repository, so the run has to be in the repository, and push to the
+registry, that built and signed the image. In another one, or after a change of registry or of signing key,
+a gateway is built by a candidate run there and measured first.
+
+A push carries no input. A run started by a `candidate/**` branch builds the gateway, which is where an
+image to measure comes from. So does a run started by a tag: its release carries a gateway that no record
+names, and its notes say so. To release the measured one:
+
+1. take the gateway digest of a candidate run, measure the image, and commit its pin, its rootfs digest and
+   its record for every zone
+   ([The rootfs digest and the pinned image](attestation-provisioning.md#the-rootfs-digest-and-the-pinned-image));
+2. tag that commit, and cancel the run the tag starts. If it is left to end, the run below replaces its
+   release. Never run it again afterwards: it has no input, so it would build a gateway and replace the
+   release with one that carries it;
+3. start the run on the tag, with the digest:
+
+   ```bash
+   gh workflow run release.yml --ref vX.Y.Z -f gateway_digest=sha256:<digest>
+   ```
+
+   The workflow runs one at a time, and GitHub keeps one run waiting: while this one waits, a later push to
+   a `candidate/**` branch or of a tag cancels it. Start it when no other run is going, and see that its jobs
+   have started.
+
+`deploy-ionos.yml` follows only the run a tag starts. After a run started by hand, start that deploy by hand
+too. On a `candidate/**` branch the same command rehearses the images job and creates no release.
+`scripts/supplychain/given-gateway_test.sh` holds the check and the build step to these refusals, and
+`signing-workflows_test.py` holds the workflow to calling the check before the build.
+
 ## Signing configuration
 
 Every job that holds signing key material uses the protected `release` environment: the
 candidate and release jobs of `release.yml`, and the jobs of `sbom.yml`, `admission-fixtures.yml`,
 `policy-publish.yml` and, for a TSA bundle, `tsa-policy.yml`. Each part below is off until the input
 named for it exists; until then the workflows behave as they did with the interim key on GitHub's
-hosted runner.
+hosted runner. The exception is the metadata key: `release.yml` does not run without `METADATA_KEY_SOURCE`
+([Key source](#key-source)).
 
 ### Signing runner
 
@@ -449,7 +508,8 @@ Activation: register the runner with the repository, give it the labels, check i
 `curl`, `jq`, `gh`, `openssl` and Python 3, no `GOTOOLCHAIN` set in its environment (so that
 `actions/setup-go` reads the `toolchain` line, see [Go version](#go-version)), and a runner version
 that the actions run on: at least 2.327.1. Go, Helm and Node are installed by the jobs, cosign, Syft
-and Grype by `scripts/tools/install.sh` (linux/amd64). `scripts/supplychain/runner-labels_test.sh`
+and Grype by `scripts/tools/install.sh` (linux/amd64). A run that is given its gateway image measures it,
+which also needs PyYAML and `sudo` without a password. `scripts/supplychain/runner-labels_test.sh`
 holds the check to its refusals.
 
 Two more checks come before the first credential (`scripts/supplychain/signing-target.sh`):
@@ -565,7 +625,7 @@ certificates committed under `docs/contracts/keys/` by the source's key ceremony
 check refuses any other, and a signer that does not chain to the committed CA alone or expires
 before the metadata it would sign (`scripts/supplychain/metadata-keys_test.sh` holds the selection,
 the check and the ceremony to their cases). The tools that sign are built before any step holds the
-key. It has no default: unset, the run signs no metadata and the release says so. The sources, the
+key. It has no default: unset, `release.yml` stops before any image is built. The sources, the
 ceremony that creates a key and what the release carries are in
 [Attestation evidence provisioning](attestation-provisioning.md#the-signing-step).
 
@@ -602,7 +662,7 @@ the client's runner or key.
 | 4 | Delete from the repository every selector and destination that [Release tags and the release environment](#release-tags-and-the-release-environment) lists, then add `COSIGN_CLIENT_KEY` and `COSIGN_CLIENT_PASSWORD` to the environment `release` | the list of the repository's variables (`gh variable list`) holds none of them, and nothing uses the key yet. `Signing runner` is not enough here: it looks only for those its own workflow reads |
 | 5 | In each zone, trust both public keys, one PEM block after the other, in `admissionProvider.trust.publicKeys` and in the policy puller, whose key is the file that `scripts/argocd/install.sh` is given as `TRUST_KEY`. If the images move to another registry or repository, add its prefix to `admissionProvider.trust.repositories`: a correct signature under a prefix that is not listed is refused | the running images, signed with the interim key, are still admitted |
 | 6 | Set `SIGNING_KEY_SOURCE` to `client` in the environment, and run `release.yml` on a candidate. Once that run holds, delete `COSIGN_INTERIM_KEY` and `COSIGN_INTERIM_PASSWORD`, and any copy kept elsewhere: the zones still trust that key, so whoever holds it could still sign for them | the job shows the hosts and the runner expected, `Check the signing key` names `client-cosign.pub`, every image verifies, and `Signing log audit` is clean |
-| 7 | Publish the admission fixtures and the policy package, then cut a release | the release carries the manifest, the SBOMs and their signatures, and its `did.json` carries the client's key. Do not serve that document yet: it names one key only, and the images still running were signed with the other |
+| 7 | Publish the admission fixtures and the policy package. Measure the gateway of step 6's candidate and commit its values, because one signed with the interim key alone is refused ([Releasing the measured gateway](#releasing-the-measured-gateway)). Then cut a release | the release carries the manifest, the SBOMs and their signatures, and its `did.json` carries the client's key. Do not serve that document yet: it names one key only, and the images still running were signed with the other |
 | 8 | Publish the TSA bundle again, from a commit that has not published one: a revision is refused a second time, also when its first run failed between the upload and the signature. Then change `trustRoot` and the bundle's reference in one pull request, because the TSA trusts one key only. The chart gate compares the default with the interim key, so it changes in that pull request too | the TSA loads the new bundle |
 | 9 | Once every workload runs an image of that release, serve its `did.json` ([Trust anchor](#trust-anchor-didweb)), take the interim public key out of the zones. Change the default `TRUST_KEY` of `scripts/argocd/install.sh` too, or its next run gives the puller the interim key again | `check.sh` passes with the client's key, and an image signed with the interim key is refused |
 

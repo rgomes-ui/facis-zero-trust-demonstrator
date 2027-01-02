@@ -5,9 +5,9 @@ name: Release
 # the selected key (SIGNING_KEY_SOURCE, interim by default; the Grype-enriched SBOM and the mock
 # attestation), and verified by digest, with read credentials, with the admission provider's own code
 # and with cosign against the source's committed public key; it creates no tag and no release.
-# With a metadata key source set (METADATA_KEY_SOURCE; none by default), the same job first signs each
-# zone's attestation reference metadata from deployment/attestation, before any image is built
-# (docs/attestation-provisioning.md); on a tag the release carries one archive per zone.
+# The same job first signs each zone's attestation reference metadata from deployment/attestation with
+# the key METADATA_KEY_SOURCE names, before any image is built (docs/attestation-provisioning.md); on a
+# tag the release carries one archive per zone. Without that variable the run stops.
 # The release stage, on a tag vX.Y.Z: the same jobs with the tag's version as the image tag, then the
 # charts packaged at that version by the gate, the repository SBOM signed, the BDD suite run for the
 # tag, and the GitHub release created with every artefact and the notes that list each one with its
@@ -21,11 +21,18 @@ name: Release
 # it has completed.
 #
 # Started by hand, by pushing a branch named candidate/<anything> - which also works in a fork whose
-# default branch does not carry this workflow - or by pushing a release tag. The release environment
+# default branch does not carry this workflow - or by pushing a release tag. Started by hand it takes the
+# digest of a gateway image that is already built and measured, and releases that one instead of building
+# another (gateway_digest); a push carries no input, so it builds the gateway. The release environment
 # admits main, candidate/* and the tags v* and nothing else; a run from any other ref stops before the
 # signing job starts (docs/ci-cd.md, Release tags and the release environment).
 on:
   workflow_dispatch:
+    inputs:
+      gateway_digest:
+        description: The digest (sha256:...) of the measured atls-gateway image to release; empty builds the gateway
+        type: string
+        default: ''
   push:
     branches: ['candidate/**']
     tags: ['v*']
@@ -179,16 +186,18 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # oras as well when the run is given its gateway: it measures the image and tags it.
       - name: Install the pinned signing and SBOM tools
+        env:
+          GATEWAY_DIGEST: ${{ inputs.gateway_digest }}
         run: |
-          scripts/tools/install.sh "$RUNNER_TEMP/bin" cosign syft grype
+          scripts/tools/install.sh "$RUNNER_TEMP/bin" cosign syft grype ${GATEWAY_DIGEST:+oras}
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # The tools the attestation reference metadata is signed with, built here, before any step holds
       # a key: metatool at the pinned CMC version with this repository's module versions, and
       # attestation-provision from this commit. Nothing is fetched or built once the key is at hand.
       - name: Build the attestation signing tools
-        if: vars.METADATA_KEY_SOURCE != ''
         run: scripts/attestation-provision/sign.sh --build-tools "$RUNNER_TEMP/attestation-bin"
 
       # The key source (SIGNING_KEY_SOURCE) and its public key: references and paths only, into the job's env.
@@ -210,20 +219,18 @@ jobs:
         run: scripts/supplychain/check-key.sh
 
       # The key that signs the attestation reference metadata (METADATA_KEY_SOURCE) and its two committed
-      # certificates: references and paths only, into the job's env. Without a source nothing is signed.
+      # certificates: references and paths only, into the job's env. Without a source the run stops here.
       - name: Select the metadata signing key
         env:
           METADATA_KEY_SOURCE: ${{ vars.METADATA_KEY_SOURCE }}
         run: scripts/supplychain/metadata-key-source.sh >> "$GITHUB_ENV"
 
       # Before any image is built or pushed: the key of the selected source must be present, match its
-      # committed certificate and outlive the metadata it signs. Without a source the run goes on and
-      # says so; a metadata key left in the environment without a source stops it.
+      # committed certificate and outlive the metadata it signs.
       - name: Check the metadata signing key
         env:
           METADATA_INTERIM_KEY: ${{ vars.METADATA_KEY_SOURCE == 'interim' && secrets.METADATA_INTERIM_KEY || '' }}
           METADATA_CLIENT_KEY: ${{ vars.METADATA_KEY_SOURCE == 'client' && secrets.METADATA_CLIENT_KEY || '' }}
-          METADATA_KEY_STORED: ${{ (secrets.METADATA_INTERIM_KEY != '' || secrets.METADATA_CLIENT_KEY != '') && 'true' || 'false' }}
         run: scripts/supplychain/metadata-check-key.sh
 
       # Each zone's reference metadata from deployment/attestation, signed with that key and verified
@@ -231,7 +238,6 @@ jobs:
       # A run that cannot sign every zone keeps none: the artefact never holds half a set.
       - name: Sign the attestation reference metadata
         id: metadata
-        if: env.METADATA_KEY_SOURCE != ''
         env:
           METADATA_INTERIM_KEY: ${{ vars.METADATA_KEY_SOURCE == 'interim' && secrets.METADATA_INTERIM_KEY || '' }}
           METADATA_CLIENT_KEY: ${{ vars.METADATA_KEY_SOURCE == 'client' && secrets.METADATA_CLIENT_KEY || '' }}
@@ -269,6 +275,20 @@ jobs:
           scripts/supplychain/registry-login.sh "$RUNNER_TEMP/verify-docker"
           echo "VERIFY_DOCKER_CONFIG=$RUNNER_TEMP/verify-docker" >> "$GITHUB_ENV"
 
+      # Only when the run was started with a gateway digest. Before any image is built, and before this
+      # job's own signature could make an unchecked image look checked: the digest must be the one every
+      # zone's measurement record names, the registry must hold a gateway signed and attested at it, and
+      # the metadata signed above must carry the rootfs digest measured from it.
+      - name: Check the given gateway image
+        if: inputs.gateway_digest != ''
+        env:
+          GATEWAY_DIGEST: ${{ inputs.gateway_digest }}
+          DOCKER_CONFIG: ${{ runner.temp }}/verify-docker
+          ATTESTATION_PROVISION: ${{ runner.temp }}/attestation-bin/attestation-provision
+          IMAGEVERIFY_FLAGS: -registry-username ${{ vars.HARBOR_HOST == '' && github.actor || secrets.HARBOR_READ_USER }}
+          IMAGEVERIFY_PASSWORD: ${{ vars.HARBOR_HOST == '' && github.token || secrets.HARBOR_READ_PASSWORD }}
+        run: scripts/supplychain/given-gateway.sh "${{ steps.repo.outputs.path }}" "$GATEWAY_DIGEST"
+
       # The release version on a tag, so the images carry the version the charts and the release do;
       # the commit on a candidate branch.
       - name: Image tag
@@ -280,8 +300,11 @@ jobs:
             echo "tag=candidate-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
           fi
 
+      # Every image but a given gateway: that one is not built, it gets the tag and its line in the list.
       - name: Build and push every image
-        run: scripts/supplychain/build-push.sh "${{ steps.repo.outputs.path }}" "${{ steps.tag.outputs.tag }}" images.txt
+        env:
+          GATEWAY_DIGEST: ${{ inputs.gateway_digest }}
+        run: scripts/supplychain/build-push.sh "${{ steps.repo.outputs.path }}" "${{ steps.tag.outputs.tag }}" images.txt "$GATEWAY_DIGEST"
 
       - name: Sign, attest and verify every image by digest
         env:
@@ -294,27 +317,32 @@ jobs:
           IMAGEVERIFY_PASSWORD: ${{ vars.HARBOR_HOST == '' && github.token || secrets.HARBOR_READ_PASSWORD }}
         run: scripts/supplychain/sign-verify.sh "${{ steps.repo.outputs.path }}" images.txt candidate
 
-      # The metadata line says what the signing step did, not what was asked for: signed, with the
-      # zones; not signed because no source is set; or not signed because the run did not get there.
+      # The gateway line says whether the run builds the gateway or was given it. The metadata line says
+      # what the signing step did, not what was asked for: signed, with the zones, or not signed and why.
       - name: Summary
         if: always()
         env:
           METADATA_SOURCE: ${{ vars.METADATA_KEY_SOURCE }}
           METADATA_OUTCOME: ${{ steps.metadata.outcome }}
+          GATEWAY_DIGEST: ${{ inputs.gateway_digest }}
         run: |
           {
             echo "### Images at ${{ steps.tag.outputs.tag }} (signing key: $SIGNING_KEY_SOURCE, $SIGNING_PUBLIC_KEY)"
             [ -f images.txt ] && sed 's/^/- `/; s/$/`/' images.txt
             echo
+            if [ -n "$GATEWAY_DIGEST" ]; then
+              printf 'Gateway: the run was given %q and builds none\n' "$GATEWAY_DIGEST"
+            else
+              echo "Gateway: no digest was given, so the run builds one; no zone's measurement record names that image"
+            fi
+            echo
             if [ "$METADATA_OUTCOME" = success ]; then
               zones="$(find attestation -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')"
               echo "Attestation reference metadata signed for $(echo $zones | wc -w | tr -d ' ') zone(s): ${zones}(metadata key: $METADATA_SOURCE, ${METADATA_CA_CERT:-})"
-            elif [ -z "$METADATA_SOURCE" ]; then
-              echo "Attestation reference metadata: not signed, no metadata key source is set; no zone can be provisioned from this run"
             elif [ "$METADATA_OUTCOME" = failure ] || [ "$METADATA_OUTCOME" = cancelled ]; then
-              echo "Attestation reference metadata NOT signed: the signing step ended as $METADATA_OUTCOME (metadata key source: $METADATA_SOURCE)"
+              echo "Attestation reference metadata NOT signed: the signing step ended as $METADATA_OUTCOME (metadata key source: ${METADATA_SOURCE:-not set})"
             else
-              echo "Attestation reference metadata NOT signed: the run stopped before the signing step (metadata key source: $METADATA_SOURCE)"
+              echo "Attestation reference metadata NOT signed: the run stopped before the signing step (metadata key source: ${METADATA_SOURCE:-not set})"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -508,7 +536,7 @@ jobs:
         run: scripts/supplychain/check-key.sh
 
       # The key that signs the attestation reference metadata (METADATA_KEY_SOURCE) and its two committed
-      # certificates: references and paths only, into the job's env. Without a source nothing is signed.
+      # certificates: references and paths only, into the job's env. Without a source the run stops here.
       - name: Select the metadata signing key
         env:
           METADATA_KEY_SOURCE: ${{ vars.METADATA_KEY_SOURCE }}
@@ -611,6 +639,8 @@ jobs:
         run: go run ./cmd/didweb -did "$SIGNING_DID_WEB" -key "$SIGNING_PUBLIC_KEY" > "$RUNNER_TEMP/set/did.json"
 
       - name: Assemble and check the release set
+        env:
+          GATEWAY_DIGEST: ${{ inputs.gateway_digest }}
         run: |
           set="$RUNNER_TEMP/set"
           mkdir -p "$set/images" "$set/charts" "$set/bdd"
@@ -618,13 +648,9 @@ jobs:
           cp "$RUNNER_TEMP"/run/candidate/candidate/* "$set/images/"
           cp "$RUNNER_TEMP"/run/charts/* "$set/charts/"
           cp bundles/bdd/*.json bundles/bdd/traceability.md bundles/bdd/traceability.csv "$set/bdd/"
-          # The attestation material the images job signed: with a metadata key source it must be there.
-          if [ -d "$RUNNER_TEMP/run/candidate/attestation" ]; then
-            cp -R "$RUNNER_TEMP/run/candidate/attestation" "$set/attestation"
-          elif [ -n "${METADATA_KEY_SOURCE:-}" ]; then
-            echo "::error::METADATA_KEY_SOURCE is $METADATA_KEY_SOURCE, but the images job left no attestation material"
-            exit 1
-          fi
+          # The attestation material the images job signed: it must be there.
+          [ -d "$RUNNER_TEMP/run/candidate/attestation" ] || { echo "::error::the images job left no attestation material"; exit 1; }
+          cp -R "$RUNNER_TEMP/run/candidate/attestation" "$set/attestation"
           scripts/supplychain/release-set.sh "${GITHUB_REF_NAME#v}" "$GITHUB_SHA" "$set" dist/release
 
       # The manifest carries the same list as the notes; signed, it can be checked without the page.

@@ -13,20 +13,8 @@
 #
 # METADATA_VALIDITY_DAYS is how long the signed metadata stays valid, 1 to 365 days; by default the
 # longest validity_days of deployment/attestation/*.json. Needs openssl, and jq for that default.
-#
-# Without a key source (METADATA_KEY_SOURCE empty, so no METADATA_KEY) there is nothing to check: the
-# run signs no metadata, and this says so. A metadata key that sits in the release environment all the
-# same (METADATA_KEY_STORED=true) is refused: a key nobody selected must not be mistaken for one in use.
 set -euo pipefail
 
-if [ -z "${METADATA_KEY_SOURCE:-}" ] && [ -z "${METADATA_KEY:-}" ]; then
-  if [ "${METADATA_KEY_STORED:-false}" = true ]; then
-    echo "::error::a metadata signing key is in the release environment, but METADATA_KEY_SOURCE is not set - nothing is built or signed"
-    exit 1
-  fi
-  echo "::warning::METADATA_KEY_SOURCE is not set: this run signs no attestation reference metadata, and no zone can be provisioned from it"
-  exit 0
-fi
 key="${METADATA_KEY:?METADATA_KEY is required (metadata-key-source.sh prints it)}"
 cert="${METADATA_SIGNER_CERT:?METADATA_SIGNER_CERT is required}"
 ca="${METADATA_CA_CERT:?METADATA_CA_CERT is required}"

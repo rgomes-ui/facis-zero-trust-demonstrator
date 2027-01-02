@@ -283,7 +283,7 @@ The JavaScript packages above are pinned by exact version with integrity hashes 
 | Syft (Anchore) | 1.52.0 | Apache-2.0 | CycloneDX SBOM of each image and of the repository |
 | Grype (Anchore) | 0.119.0 | Apache-2.0 | adds the known-vulnerability references to the SBOM before it is signed |
 | gator (OPA Gatekeeper) | v3.23.1 | Apache-2.0 | offline tests of the admission constraints |
-| ORAS | 1.3.6 | Apache-2.0 | pushes the policy package to a registry as an OCI artefact (`scripts/supplychain/policy-publish.sh`), and copies the pinned gateway image from the registry by its digest for the measurement check (`scripts/attestation-provision/check-measurement.sh`) |
+| ORAS | 1.3.6 | Apache-2.0 | pushes the policy package to a registry as an OCI artefact (`scripts/supplychain/policy-publish.sh`), and copies the pinned gateway image from the registry by its digest for the measurement check (`scripts/attestation-provision/check-measurement.sh`), and gives a gateway image that a release is given by its digest the release's tag (`scripts/supplychain/build-push.sh`) |
 | OPA Gatekeeper (Helm chart) | 3.23.1 | Apache-2.0 | admission control with the first-party external-data provider |
 | PostgreSQL | 16.10 (test service) | PostgreSQL License | token-store integration tests and lifecycle proof |
 | OpenBao | 2.7.0 (test service) | MPL-2.0 | the token-store lifecycle proof only; its use in the demonstrator is the declared licence exception |

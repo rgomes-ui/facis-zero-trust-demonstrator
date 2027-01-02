@@ -1587,7 +1587,8 @@ jobs:
   # The release set (scripts/supplychain/release-set.sh): what the release job of release.yml relies
   # on to create a release only from a complete set, against sets the test writes - a complete set
   # gives the manifest and the notes that list every artefact with its digest, the same bytes for the
-  # same set, and each piece missing or at another version is refused.
+  # same set, and each piece missing or at another version is refused. Beside it, the other scripts a
+  # signing job runs, among them the check of a gateway image the release is given by its digest.
   release-set:
     name: Release set
     runs-on: ubuntu-latest
@@ -1597,6 +1598,24 @@ jobs:
 
       - name: Test the release set check
         run: scripts/supplychain/release-set_test.sh
+
+      # A throwaway registry:2 on the runner and a key made for the run: no secret and no external push.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test the check of a gateway image given by its digest
+        env:
+          REGISTRY: localhost:5000
+          ORAS: ${{ runner.temp }}/bin/oras
+          COSIGN: ${{ runner.temp }}/bin/cosign
+        run: |
+          . scripts/tools/pins.env
+          docker run -d --name registry -p 127.0.0.1:5000:5000 "$REGISTRY_IMAGE"
+          scripts/tools/install.sh "$RUNNER_TEMP/bin" cosign oras
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --user pyyaml
+          scripts/supplychain/given-gateway_test.sh
 
       # This job names no environment, so on a release it sees a CHART_REGISTRY set on the repository,
       # which the charts job below must not follow.

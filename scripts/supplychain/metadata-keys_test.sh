@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Cases for the metadata key source: metadata-key-source.sh selects the key and the two certificates
-# per source, signs nothing when no source is set and refuses anything else; the ceremony creates a
+# per source and refuses anything else, no source included; the ceremony creates a
 # signer the check accepts, for either source, hands over exactly three files, never the CA's key,
 # and replaces none; metadata-check-key.sh refuses a missing secret, a key that is not the
 # certificate's, a key that is not ECDSA P-256 or not one unencrypted PEM block, a certificate
 # outside the CA even when the machine's own store would accept it, an uncommitted certificate, a
 # signer that expires before the metadata it would sign and a validity it cannot compute with, and
-# prints nothing of the key whether it passes or refuses; without a key source it passes and says
-# that nothing is signed, unless a key is stored all the same. Real openssl, no network.
+# prints nothing of the key whether it passes or refuses. Real openssl, no network.
 #
 #   scripts/supplychain/metadata-keys_test.sh
 set -euo pipefail
@@ -31,15 +30,16 @@ source_is() { # expected-lines env...
   local want=$1; shift
   [ "$(env -i PATH="$PATH" "$@" "$here/metadata-key-source.sh" 2>/dev/null)" = "$want" ]
 }
-check "unset selects no source" source_is "METADATA_KEY_SOURCE="
-check "unset says that nothing is signed" bash -c "env -i PATH='$PATH' '$here/metadata-key-source.sh' 2>&1 >/dev/null | grep -q 'not signed'"
+refused "no source is refused" "METADATA_KEY_SOURCE is not set .* nothing is built or signed" env -i PATH="$PATH" "$here/metadata-key-source.sh"
+refused "an empty source is refused, as an unset variable reaches the step" "METADATA_KEY_SOURCE is not set" env METADATA_KEY_SOURCE= "$here/metadata-key-source.sh"
+check "and nothing is selected without one" test -z "$(env -i PATH="$PATH" "$here/metadata-key-source.sh" 2>/dev/null || true)"
 check "interim selects the interim key and its certificates" source_is \
   $'METADATA_KEY=env://METADATA_INTERIM_KEY\nMETADATA_SIGNER_CERT=docs/contracts/keys/interim-metadata-signer.crt\nMETADATA_CA_CERT=docs/contracts/keys/interim-metadata-ca.crt\nMETADATA_KEY_SOURCE=interim' \
   METADATA_KEY_SOURCE=interim
 check "client selects the client key and its certificates" source_is \
   $'METADATA_KEY=env://METADATA_CLIENT_KEY\nMETADATA_SIGNER_CERT=docs/contracts/keys/client-metadata-signer.crt\nMETADATA_CA_CERT=docs/contracts/keys/client-metadata-ca.crt\nMETADATA_KEY_SOURCE=client' \
   METADATA_KEY_SOURCE=client
-refused "an unknown source is refused" "must be interim, client or unset" env METADATA_KEY_SOURCE=openbao-transit "$here/metadata-key-source.sh"
+refused "an unknown source is refused" "must be interim or client" env METADATA_KEY_SOURCE=openbao-transit "$here/metadata-key-source.sh"
 
 # The ceremony: a signer the check accepts, exactly the three files, nothing replaced.
 check "the ceremony creates a CA and a signer" "$here/metadata-key-ceremony.sh" --out "$work/interim" --days 90
@@ -171,10 +171,6 @@ rm "$repo/deployment/attestation/"*.json
 refused "without a zone file there is no validity to check against" "no zone file" check_key "$work/interim/metadata-signer.key"
 echo '{"zone":"zone-a","validity_days":30}' > "$repo/deployment/attestation/zone-a.json"
 
-# Without a key source: nothing to check, said aloud; a stored key nobody selected is refused.
-no_source() { (cd "$repo" && env -i PATH="$PATH" "$@" "$here/metadata-check-key.sh"); }
-check "without a key source the check passes" no_source
-check "and says that nothing is signed" bash -c "cd '$repo' && env -i PATH='$PATH' '$here/metadata-check-key.sh' | grep 'signs no attestation reference metadata' >/dev/null"
-refused "a stored key without a key source is refused" "METADATA_KEY_SOURCE is not set - nothing is built" no_source METADATA_KEY_STORED=true
+refused "the check does not pass without a selected key" "METADATA_KEY is required" env -i PATH="$PATH" "$here/metadata-check-key.sh"
 
 [ "$failures" -eq 0 ] || { echo "$failures case(s) failed"; exit 1; }

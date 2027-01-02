@@ -19,6 +19,7 @@ Bash is the language for scripts under `scripts/` per the Technical Development 
 | `verify-tsa-policy/admission.sh` | Gatekeeper on the policy the TSA holds, on kind: violating workloads denied and the others admitted under two revisions, after a rollback, with the TSA gone and with bundles that must not be loaded; every selected workload refused while the loader has no confirmed policy of the TSA, also with a policy put in the template by hand, and a loader that starts writing its block over such a policy, with the TSA there or gone ([TSA policy evaluation](../docs/tsa-policy.md#gatekeeper)) |
 | `supplychain/publish-tsa-bundle.sh` | pack, sign, push and sign a Rego bundle for the TSA; prints its digest reference |
 | `supplychain/tsa-zone-data.sh` | the reviewed zone data that bundle may carry, by the zone's name (cases: `tsa-zone-data_test.sh`) |
+| `supplychain/given-gateway.sh` | before a release that is given its gateway image by digest builds anything: the image is the one every zone's record names, signed, attested, and measured as the metadata says; `build-push.sh` then tags it instead of building it (cases of both: `given-gateway_test.sh`) |
 | `supplychain/signing-target.sh` | refuses selectors and destinations set on the repository, shows the runner and hosts of a signing job and checks the runner (cases: `signing-target_test.sh`; that every job with a credential calls it: `signing-workflows_test.py`) |
 | `verify-mesh-identity/verify.sh` | evidence that the mesh identities are SPIRE's, on kind or a participant cluster: installs the zone's eight mesh releases, not the telemetry releases `otel-node` and `otel-gateway` (`verify-observability`) |
 | `verify-plane-separation/verify.sh` | executes the plane-separation allow matrix against an installed zone and attributes every refusal to its layer (network, mesh); `verify-plane-separation/plan.sh` the part that reads no cluster (rows, cross-check, probe plan, per-row decision), sourced; `verify-plane-separation/verify_test.sh` its offline cases |
@@ -117,7 +118,8 @@ material under `--out DIR/<zone>/`. `sign.sh --build-tools DIR` builds the two t
 the pipeline does before any step holds the key. `attestation-provision/sign_test.sh` runs the step
 as the pipeline does and holds it to its refusals. The key's source in the pipeline, its check and
 the ceremony that creates one are `supplychain/metadata-key-source.sh`, `metadata-check-key.sh` and
-`metadata-key-ceremony.sh` (cases: `supplychain/metadata-keys_test.sh`).
+`metadata-key-ceremony.sh` (cases: `supplychain/metadata-keys_test.sh`). Without a key source the
+pipeline stops before it builds an image.
 
 `attestation-provision/check-measurement.sh` checks that each zone's gateway rootfs digest, its
 TRAIN record and the image the zone pins agree; a value that is not the declared mock is measured

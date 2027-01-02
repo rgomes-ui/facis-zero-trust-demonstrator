@@ -9,7 +9,12 @@
 # carry everything is never created.
 #
 #   [CREATED=<RFC 3339>] [METADATA_CA_CERT=docs/contracts/keys/<source>-metadata-ca.crt] \
+#     [GATEWAY_DIGEST=sha256:<digest>] \
 #     scripts/supplychain/release-set.sh <version> <revision> <set dir> <out dir>
+#
+# GATEWAY_DIGEST is set when the run was given its gateway image instead of building it
+# (given-gateway.sh): a set whose atls-gateway is another image is refused, and the notes say that this
+# one was not built from the release's commit. Without it they say that the metadata is of another image.
 #
 # <set dir>, laid out by the caller:
 #   images.txt                   one <repository>/<name>@sha256:<digest> per line (build-push.sh)
@@ -81,6 +86,11 @@ while read -r ref; do
       reference: ($repository + "@" + $digest), sbom: $sbom, sbomSha256: $sha}')")
 done < "$dir/images.txt"
 [ ${#images[@]} -gt 0 ] || refuse "images.txt names no image"
+given="${GATEWAY_DIGEST:-}"
+if [ -n "$given" ]; then
+  have="$(printf '%s\n' "${images[@]}" | jq -r 'select(.name == "atls-gateway") | .digest')"
+  [ "$have" = "$given" ] || refuse "images.txt holds the gateway ${have:-(none)}, not the given $given"
+fi
 
 mock="$dir/images/mock.json"
 [ -s "$mock" ] || refuse "no mock attestation (images/mock.json)"
@@ -250,6 +260,15 @@ asset_sha() { jq -r --arg name "$1" '.assets[] | select(.name == $name) | .sha25
   echo "|---|---|---|---|"
   jq -r '.images[] | "| \(.name) | `\(.reference)` | `\(.sbom)` | `\(.sbomSha256)` |"' "$out/release-manifest.json"
   echo
+  if [ -n "$given" ]; then
+    echo "\`atls-gateway\` was not built from this commit: it is the image that was already built and measured,"
+    echo "given to the release by its digest; its label \`org.opencontainers.image.revision\` names its commit."
+    echo
+  elif [ "$attestation_json" != null ] && jq -e 'any(.images[]; .name == "atls-gateway")' "$out/release-manifest.json" >/dev/null; then
+    echo "\`atls-gateway\` was built by this release, so no zone's measurement record names it: the attestation"
+    echo "reference metadata below describes the image that the records name, not this one."
+    echo
+  fi
   echo "## Charts"
   echo
   echo "Packaged at version $version; \`SHA256SUMS\` (sha256 \`$(asset_sha SHA256SUMS)\`) checks them."

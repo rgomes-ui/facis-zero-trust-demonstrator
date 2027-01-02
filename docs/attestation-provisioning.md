@@ -200,7 +200,7 @@ run: that source waits for a key the client holds. It is also refused on GitHub'
 
 | `METADATA_KEY_SOURCE` | Key | Certificates, in Git once its ceremony is run |
 |---|---|---|
-| unset | none: nothing is signed | none |
+| unset | none: the run stops | none |
 | `interim` | secret `METADATA_INTERIM_KEY` of the `release` environment | `docs/contracts/keys/interim-metadata-signer.crt`, `interim-metadata-ca.crt` |
 | `client` | secret `METADATA_CLIENT_KEY` of the `release` environment | `docs/contracts/keys/client-metadata-signer.crt`, `client-metadata-ca.crt` |
 
@@ -232,11 +232,16 @@ sign every zone keeps none. On a tag each zone's directory becomes the release a
 zone file of the commit, each holding that zone's four files and nothing else, signed under the
 selected source's CA, and giving the aggregate the manifest publishes.
 
-Without `METADATA_KEY_SOURCE` the run signs nothing and says so, in a warning, in the manifest
-(`"attestation": null`) and in the release notes: such a release provisions no zone's attester.
-That differs from the image signing key, which defaults to the interim key; here a repository
-without the key still releases. A metadata key stored in the environment while the variable is
-unset stops the run.
+Without `METADATA_KEY_SOURCE` the run stops before any image is built: a release without the metadata
+provisions no zone's attester. That differs from the image signing key, which defaults to the interim
+key. A repository that has no metadata key therefore runs the ceremony first, commits its two
+certificates and sets the secret and the variable; a fork that rehearses the workflow does the same with
+a key of its own. An older release signed without one says so in its manifest (`"attestation": null`) and
+its notes.
+
+The metadata describes the image the zone files and the records name, not one the run builds. A release
+whose gateway is that image is started with its digest
+([CI/CD, Releasing the measured gateway](ci-cd.md#releasing-the-measured-gateway)).
 
 **Validity.** Signed metadata is valid for the zone file's `validity_days` (30) from its signing,
 and the zone's evidence stops verifying when it ends: the attested channel of a zone provisioned
@@ -254,9 +259,8 @@ kubectl --context <context> -n ztd-mgmt get secret cmcd-material \
   -o jsonpath='{.metadata.annotations.ztd\.facis\.io/metadata-not-after}{"\n"}'
 ```
 
-1. **Sign.** A run of the release workflow on a `candidate/*` branch signs every zone's material afresh
-   when the repository variable `METADATA_KEY_SOURCE` is set (without it the signing is skipped and the run
-   still passes). It is valid for up to 30 days from that run, less if a certificate of the signing chain
+1. **Sign.** A run of the release workflow on a `candidate/*` branch signs every zone's material afresh.
+   It is valid for up to 30 days from that run, less if a certificate of the signing chain
    ends first. Take the newest run that passed and holds the material, or start one. Its zone
    configurations (`deployment/attestation/`) must be the ones in service; a changed measurement is a
    release of the gateway, not a re-signing ([below](#delivery-to-a-zone)).

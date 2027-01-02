@@ -133,6 +133,39 @@ def problems(flows):
     del job["if"], select[0][1]["env"]["ZONE"]
     if "inputs." in json.dumps(job) or json.dumps(job).count("DATA=") != 1:
         found.append("tsa-policy.yml: an input reaches the bundle by another way")
+    return found + given_gateway(flows["release.yml"]["jobs"])
+
+
+def given_gateway(jobs):
+    """release.yml: a gateway image given by its digest is checked before anything is built or signed, the
+    same digest is then released, and the metadata that describes it is always signed."""
+    found = []
+    steps = jobs["candidate"]["steps"]
+    at = {}
+    for words in ("metadata-key-source.sh", "metadata-check-key.sh", "sign.sh --key", "given-gateway.sh", "build-push.sh",
+                  "sign-verify.sh"):
+        at[words] = [i for i, _ in find(jobs["candidate"], words)]
+        if len(at[words]) != 1:
+            return [f"release.yml candidate: {words} runs {len(at[words])} times, want once"]
+        one = steps[at[words][0]]
+        condition = "inputs.gateway_digest != ''" if words == "given-gateway.sh" else None
+        if one.get("if") != condition or one.get("continue-on-error"):
+            found.append(f"release.yml candidate: {words} can be skipped, or may fail")
+    if sorted(at, key=at.get) != list(at):
+        found.append("release.yml candidate: the metadata and the given gateway are not settled before the build")
+    # Run as it is written here: nothing beside it that forgives a refusal or points the check elsewhere.
+    one = steps[at["given-gateway.sh"][0]]
+    if one["run"].strip() != GIVEN or set(one["env"]) != GIVEN_ENV:
+        found.append("release.yml candidate: given-gateway.sh is called another way")
+    # The input is an environment variable of each step that reads it, never text of a script.
+    for name, words in (("candidate", "given-gateway.sh"), ("candidate", "build-push.sh"), ("release", "release-set.sh")):
+        one = find(jobs[name], words)
+        if [s.get("env", {}).get("GATEWAY_DIGEST") for _, s in one] != ["${{ inputs.gateway_digest }}"]:
+            found.append(f"release.yml {name}: {words} is not given the digest the run was started with")
+        elif words != "release-set.sh" and '"$GATEWAY_DIGEST"' not in run_of(one[0][1]):
+            found.append(f"release.yml {name}: {words} does not take the digest")
+    if any("inputs." in s.get("run", "") for j in jobs.values() for s in j["steps"]):
+        found.append("release.yml: an input is written into a script")
     return found
 
 
@@ -154,6 +187,8 @@ def swap(target, key, old, new):
     target[key] = target[key].replace(old, new)
 
 
+GIVEN = 'scripts/supplychain/given-gateway.sh "${{ steps.repo.outputs.path }}" "$GATEWAY_DIGEST"'
+GIVEN_ENV = {"GATEWAY_DIGEST", "DOCKER_CONFIG", "ATTESTATION_PROVISION", "IMAGEVERIFY_FLAGS", "IMAGEVERIFY_PASSWORD"}
 JOB, REPOSITORY = "signing-target.sh job", "signing-target.sh repository"
 BREAKS = {
     "the target step is gone": lambda f: drop(f, "tsa-policy", "publish", JOB),
@@ -180,6 +215,25 @@ BREAKS = {
         step(f, "tsa-policy", "publish", "tsa-zone-data.sh"), "run", '/zone-data")"', '/zone-data" || echo "$ZONE")"'),
     "the input is used directly": lambda f: step(f, "tsa-policy", "publish", "publish-tsa-bundle.sh")["env"].update(
         DATA="${{ inputs.zone }}"),
+    "a given gateway is not checked": lambda f: drop(f, "release", "candidate", "given-gateway.sh"),
+    "a given gateway's check may fail": lambda f: step(f, "release", "candidate", "given-gateway.sh").update(
+        {"continue-on-error": True}),
+    "a refused gateway is forgiven": lambda f: swap(
+        step(f, "release", "candidate", "given-gateway.sh"), "run", '"$GATEWAY_DIGEST"', '"$GATEWAY_DIGEST" || true'),
+    "a given gateway is held to other zone files": lambda f: step(f, "release", "candidate", "given-gateway.sh")["env"].update(
+        ZONES_ROOT="elsewhere"),
+    "a given gateway is checked on a tag only": lambda f: step(f, "release", "candidate", "given-gateway.sh").update(
+        {"if": "inputs.gateway_digest != '' && startsWith(github.ref, 'refs/tags/v')"}),
+    "a given gateway is checked once it is signed": lambda f: job(f, "release", "candidate")["steps"].append(
+        job(f, "release", "candidate")["steps"].pop(find(job(f, "release", "candidate"), "given-gateway.sh")[0][0])),
+    "the build is not told of the given gateway": lambda f: step(f, "release", "candidate", "build-push.sh").pop("env"),
+    "the build drops the given gateway": lambda f: swap(
+        step(f, "release", "candidate", "build-push.sh"), "run", ' "$GATEWAY_DIGEST"', ""),
+    "the release set is not told of the given gateway": lambda f: step(f, "release", "release", "release-set.sh").pop("env"),
+    "the digest is written into the script": lambda f: swap(
+        step(f, "release", "candidate", "given-gateway.sh"), "run", "$GATEWAY_DIGEST", "${{ inputs.gateway_digest }}"),
+    "the metadata may stay unsigned": lambda f: step(f, "release", "candidate", "sign.sh --key").update(
+        {"if": "env.METADATA_KEY_SOURCE != ''"}),
 }
 
 

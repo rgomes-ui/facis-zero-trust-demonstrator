@@ -5,7 +5,8 @@
 # image without a digest, an image without its SBOM, an SBOM of another digest, no mock attestation, an
 # repository SBOM without its signature file, no cucumber-JSON, a version that is not a release version - is refused;
 # and the optional attestation material: one archive per zone, the same bytes for the same material, listed
-# with its aggregate, or said to be absent).
+# with its aggregate, or said to be absent; and the gateway image given to the run by its digest: in the
+# manifest and the notes, and refused when the set holds another one or none).
 # Nothing here needs a registry, a key or helm: the packages are tarballs of a Chart.yaml.
 #
 #   scripts/supplychain/release-set_test.sh
@@ -127,6 +128,20 @@ package "$work/pre/charts" ztd 0.2.0-rc.1
 sums "$work/pre/charts"
 check "a prerelease version is accepted" run "$work/pre" "$work/out" 0.2.0-rc.1
 check "the prerelease tag carries the version" [ "$(jq -r .tag "$manifest")" = v0.2.0-rc.1 ]
+
+echo "== A gateway given by its digest"
+given() { GATEWAY_DIGEST="$1" run "$work/gateway" "$work/out"; }
+layout "$work/gateway"
+refused "a set without the given gateway is refused" "holds the gateway (none), not the given $digest_a" given "$digest_a"
+echo "ghcr.io/example/ztd/atls-gateway@$digest_a" >> "$work/gateway/images.txt"
+image_sbom "$work/gateway/images/atls-gateway.cdx.json" ghcr.io/example/ztd/atls-gateway "$digest_a"
+check "a set holding the given gateway is accepted" given "$digest_a"
+check "the manifest lists the given digest as the gateway" \
+  [ "$(jq -r '.images[] | select(.name == "atls-gateway") | .digest' "$manifest")" = "$digest_a" ]
+check "the notes say that this commit did not build it" grep -q "atls-gateway. was not built from this commit" "$notes"
+refused "a set holding another gateway than the given one is refused" "holds the gateway $digest_a, not the given $digest_b" given "$digest_b"
+check "without a given digest the set is accepted as before" given ""
+check "and the notes say nothing of a given gateway" test "$(grep -c "was not built from this commit" "$notes")" = 0
 
 echo "== What is refused"
 layout "$work/set"
@@ -267,6 +282,12 @@ check "with the gateway's measurement record, without which the installer refuse
   grep -q '^  LIFECYCLE_VERIFY_RECORD=<.*> TSPA_URL=<.*> TSPA_FRAMEWORK=<.*> \\$' "$notes"
 with_ca "$work/set" "$work/out" > "$work/closing"
 check "the closing line counts the zones" grep -q 'the attestation material of 2 zone(s)' "$work/closing"
+# The gateway and the metadata beside it: of one image when the run was given it, of two when it built one.
+material "$work/gateway" zone-a zone-b
+with_ca "$work/gateway" "$work/out" >/dev/null
+check "a gateway this release built is said not to be the one the metadata describes" grep -q "describes the image that the records name, not this one" "$notes"
+GATEWAY_DIGEST="$digest_a" with_ca "$work/gateway" "$work/out" >/dev/null
+check "a given gateway is not" test "$(grep -c "not this one" "$notes")" = 0
 first="$(sha "$work/out/assets/attestation-zone-a.tar.gz")"
 # The same content with another time, other permissions and its files created in another order.
 touch "$work/set/attestation/zone-a/manifest.json"
